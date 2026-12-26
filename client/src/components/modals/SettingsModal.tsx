@@ -5,6 +5,7 @@ import { exportTripJson } from '../../lib/tripExport'
 import { exportTripGuidePrint } from '../../lib/tripGuide'
 import { Btn, Field, inputClass } from '../ui'
 import { Modal } from '../layout/Modal'
+import { TripImportPanel } from './TripImportPanel'
 
 /** AMap keys are alphanumeric; strip paste/IME junk (full-width, zero-width, spaces). */
 function sanitizeAmapKey(raw: string): string {
@@ -164,6 +165,7 @@ export function SettingsModal() {
           PDF 攻略内容与应用内行程字段一致（城市、日期、日程、住宿、景点顺序），
           适用于签证材料等正式场景；在打印对话框中选择「另存为 PDF」。
         </p>
+        <TripImportPanel onImported={() => setOpen(false)} />
       </section>
 
       <section className="mt-4 rounded-lg border border-red-200/80 bg-red-50/60 p-3">

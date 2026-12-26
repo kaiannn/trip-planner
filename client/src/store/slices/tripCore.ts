@@ -18,6 +18,7 @@ import { packSpotsIntoDays, type PackableSpot } from '../../lib/dayPack'
 import { effectiveVisitMinutes } from '../../lib/visitTime'
 import type { TaskPace } from '../../lib/taskBrief'
 import { addDays } from '../../lib/date'
+import type { ImportedTrip } from '../../lib/tripImport'
 import {
   dateRangeDayCount,
   normalizeTripTiming,
@@ -100,6 +101,8 @@ export interface TripCoreActions {
    * (keep existing ids / spots) and rewrite meta + brief.
    */
   saveStartTrip: (input: StartTripInput) => boolean
+  /** Replace the current trip with a validated JSON import. */
+  importTrip: (data: ImportedTrip) => void
   loadDemoData: () => void
   clearTrip: () => void
   /** Promote demo → user when the traveler edits the trip. */
@@ -837,6 +840,44 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
       }
       get().scheduleAiRefresh()
       return true
+    },
+
+    importTrip: (data) => {
+      // Imported trips are the traveler's own data, never the demo flag and
+      // never carrying recommendations from the trip that was just replaced.
+      get().resetAi()
+      set({
+        cities: data.cities,
+        spots: data.spots,
+        dailyPlans: data.dailyPlans,
+        tripTitle: data.tripTitle,
+        tripStart: data.tripStart,
+        tripEnd: data.tripEnd,
+        tripExpectation: data.tripExpectation,
+        tripType: data.tripType,
+        tripRoughTime: data.tripRoughTime,
+        aiBudget: data.aiBudget,
+        taskPace: data.taskPace,
+        taskInterests: data.taskInterests,
+        taskDays: data.taskDays,
+        dataSource: 'user',
+        aiDirty: true,
+        autoSeedPending: null,
+        startEditOpen: false,
+        dayPlanOpen: false,
+        dayPlanEditDayId: null,
+        spotDetailSpot: null,
+        pendingMapCoords: null,
+        pendingMapSuggestedName: null,
+        pendingMapSuggestedAddress: null,
+        mapFocusDayId: null,
+        mapFocusSpotId: null,
+        poolCityFilter: '',
+      })
+      useLogStore.getState().pushLog(
+        `已导入行程：${data.cities.length} 个城市、${data.spots.length} 个景点、${data.dailyPlans.length} 天。`,
+      )
+      get().bumpMapRedraw()
     },
 
     loadDemoData: () => {
