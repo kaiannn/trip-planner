@@ -3,6 +3,7 @@ import { DayTimeline } from '../timeline/DayTimeline'
 import { FloatingSpotPool } from '../pool/FloatingSpotPool'
 import { DayPlanPanel } from '../modals/DayPlanModal'
 import { AiCard } from '../AiCard'
+import { OnboardingGuide } from '../onboarding/OnboardingGuide'
 
 /**
  * Map-first layout: the map owns the full remaining viewport.
@@ -18,6 +19,7 @@ export function MapLayout() {
       <DayTimeline />
       <DayPlanPanel />
       <AiCard />
+      <OnboardingGuide />
     </div>
   )
 }

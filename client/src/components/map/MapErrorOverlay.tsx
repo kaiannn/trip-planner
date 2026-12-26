@@ -1,17 +1,38 @@
+import { useTripStore } from '../../store'
+import { Btn } from '../ui'
+
 export function MapErrorOverlay({ error }: { error: string }) {
+  const setHelpOpen = useTripStore((s) => s.setHelpOpen)
+
   return (
     <div className="absolute inset-0 z-[5] flex flex-col justify-center gap-3 overflow-auto bg-amber-50/95 p-6 text-left text-sm leading-relaxed text-amber-950 ring-1 ring-amber-200">
       <div className="max-w-lg">
         <p className="text-base font-semibold">地图没有加载成功</p>
         <p className="mt-2 text-amber-900/90">
-          多半是高德 Key 没配好。打开右上角<strong className="font-medium">设置</strong>
-          ，确认已填写「Web 端」Key 和安全密钥；本地开发还要检查
+          通常是高德地图 JS Key / 安全密钥没配好，或脚本被浏览器拦截。本地开发请检查
           <code className="mx-1 rounded bg-amber-100 px-1 font-mono text-[12px]">client/.env</code>
-          ，改完后重启开发服务。
+          中的<strong className="font-medium">「Web 端(JS API)」Key</strong>和安全密钥，
+          修改后重启开发服务；线上版本由构建环境注入。
         </p>
         <p className="mt-2 text-[13px] text-amber-800/90">
-          Key 需要在高德控制台里放行当前访问来源（如 localhost）。
+          另请确认 Key 已在高德控制台放行当前访问域名，并检查广告拦截、代理或网络。
         </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Btn
+            variant="secondary"
+            className="!py-1.5 !text-[12px]"
+            onClick={() => setHelpOpen(true)}
+          >
+            查看操作指南
+          </Btn>
+          <Btn
+            variant="secondary"
+            className="!py-1.5 !text-[12px]"
+            onClick={() => window.location.reload()}
+          >
+            重新加载
+          </Btn>
+        </div>
       </div>
 
       <details className="max-w-lg rounded-lg border border-amber-200/80 bg-white/50 p-3">

@@ -21,6 +21,7 @@ export function Header({ hideTripMeta = false }: { hideTripMeta?: boolean }) {
   const setStartEditOpen = useTripStore((s) => s.setStartEditOpen)
   const cities = useTripStore((s) => s.cities)
   const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen)
+  const setHelpOpen = useTripStore((s) => s.setHelpOpen)
   const llmApiKey = useSettingsStore((s) => s.llmApiKey)
   const setCyclingOpen = useCyclingStore((s) => s.setOpen)
 
@@ -158,6 +159,17 @@ export function Header({ hideTripMeta = false }: { hideTripMeta?: boolean }) {
               title="打开骑行路书"
             >
               骑行路书
+            </button>
+            <button
+              type="button"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-200/60 hover:text-slate-800"
+              onClick={() => setHelpOpen(true)}
+              title="操作指南"
+              aria-label="操作指南"
+            >
+              <span className="text-[15px] font-semibold leading-none" aria-hidden>
+                ?
+              </span>
             </button>
             <button
               type="button"

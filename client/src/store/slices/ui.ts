@@ -13,6 +13,10 @@ export interface UiState {
   startEditOpen: boolean
   /** While active, clicking the map picks a location for the spot form. */
   mapPickMode: MapPickMode | null
+  /** Reference drawer/modal with gestures and troubleshooting. */
+  helpOpen: boolean
+  /** One-time (or replayed) three-step map guide card. */
+  guideOpen: boolean
   spotDetailSpot: Spot | null
   poolCityFilter: string
   pendingMapCoords: { lat: number; lng: number } | null
@@ -30,6 +34,8 @@ export interface UiActions {
   setTripWizardOpen: (v: boolean) => void
   setStartEditOpen: (v: boolean) => void
   setMapPickMode: (mode: MapPickMode | null) => void
+  setHelpOpen: (v: boolean) => void
+  setGuideOpen: (v: boolean) => void
   setSpotDetail: (s: Spot | null) => void
   setPoolCityFilter: (v: string) => void
   setPendingMapCoords: (c: { lat: number; lng: number } | null) => void
@@ -47,6 +53,8 @@ export const initialUiState: UiState = {
   tripWizardOpen: false,
   startEditOpen: false,
   mapPickMode: null,
+  helpOpen: false,
+  guideOpen: false,
   spotDetailSpot: null,
   poolCityFilter: '',
   pendingMapCoords: null,
@@ -67,6 +75,8 @@ export function createUiActions(set: SetFn): UiActions {
     setTripWizardOpen: (v) => set({ tripWizardOpen: v }),
     setStartEditOpen: (v) => set({ startEditOpen: v }),
     setMapPickMode: (mode) => set({ mapPickMode: mode }),
+    setHelpOpen: (v) => set({ helpOpen: v }),
+    setGuideOpen: (v) => set({ guideOpen: v }),
     setSpotDetail: (spot) => set({ spotDetailSpot: spot }),
     setPoolCityFilter: (v) => set({ poolCityFilter: v }),
     setPendingMapCoords: (c) =>

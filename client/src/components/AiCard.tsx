@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTripStore } from '../store'
+import { useSettingsStore } from '../store/settingsStore'
 import type { AiItem, AiSection } from '../types'
 import { Btn } from './ui'
 import { FloatingPanel } from './layout/FloatingPanel'
@@ -54,11 +55,14 @@ export function AiCard() {
   const applyAiSpotItem = useTripStore((s) => s.applyAiSpotItem)
   const applyAiLodgingItem = useTripStore((s) => s.applyAiLodgingItem)
   const hasCities = useTripStore((s) => s.cities.length > 0)
+  const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen)
   const [open, setOpen] = useState<Record<number, boolean>>({})
   const [collapsed, setCollapsed] = useState(false)
   const isLoading = useIsAiLoading()
   const showSkeleton = isLoading && aiSections.length === 0
   const canRefresh = !isLoading && hasCities
+  const aiFailed = aiStatus.startsWith('请求失败')
+  const aiEmpty = aiStatus.startsWith('AI 没有返回可用的推荐')
 
   const dirtyBadge = aiDirty && !isLoading && (
     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200/80">
@@ -135,6 +139,50 @@ export function AiCard() {
     >
       <div className="space-y-3 text-sm">
         <TaskBriefBar />
+        {aiFailed && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50/80 p-2.5 text-[12px] leading-relaxed text-rose-800"
+          >
+            <p className="font-medium">AI 推荐失败了</p>
+            <p className="mt-0.5 text-rose-700/90">
+              检查 LLM Key、Base URL、模型和网络后再试。
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Btn
+                variant="secondary"
+                className="!py-1 !text-[11px]"
+                onClick={() => setSettingsOpen(true)}
+              >
+                检查设置
+              </Btn>
+              <Btn
+                variant="secondary"
+                className="!py-1 !text-[11px]"
+                onClick={() => void requestAiRecommendations('all')}
+                disabled={!hasCities}
+              >
+                重试
+              </Btn>
+            </div>
+          </div>
+        )}
+        {aiEmpty && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-2.5 text-[12px] leading-relaxed text-amber-900">
+            <p className="font-medium">AI 没有返回可用推荐</p>
+            <p className="mt-0.5">
+              可以缩小城市范围、放宽兴趣或调整节奏后再试。
+            </p>
+            <Btn
+              variant="secondary"
+              className="mt-2 !py-1 !text-[11px]"
+              onClick={() => void requestAiRecommendations('all')}
+              disabled={!hasCities}
+            >
+              重试
+            </Btn>
+          </div>
+        )}
         <details className="group rounded-xl border border-slate-200/80 bg-slate-50/90">
           <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-teal-800 marker:hidden [&::-webkit-details-marker]:hidden">
             <span className="underline decoration-teal-300/80 decoration-dotted underline-offset-2">
