@@ -2,6 +2,12 @@ import type { AmapPoi } from '../api/amap'
 import { fetchAmapPoiDetail, fetchAmapPoiList, pickPoiPhoto } from '../api/amap'
 import type { DailyPlan, Spot } from '../types'
 import { isDuplicateSpot } from '../lib/geo'
+import {
+  documentCityNames,
+  formatBriefLineFromDocument,
+  selectTripDocument,
+  type TripDocument,
+} from '../lib/tripModel'
 import type { GetFn, SetFn } from './types'
 
 export function uid(prefix: string) {
@@ -170,6 +176,27 @@ export async function backfillMissingSpotPhotos(
   return n1 + n2
 }
 
+/** Canonical trip document for AI / UI — always prefer this over ad-hoc field lists. */
+export function collectTripDocument(get: GetFn): TripDocument {
+  const s = get()
+  return selectTripDocument({
+    tripTitle: s.tripTitle,
+    tripType: s.tripType,
+    tripExpectation: s.tripExpectation,
+    tripStart: s.tripStart,
+    tripEnd: s.tripEnd,
+    taskDays: s.taskDays,
+    tripRoughTime: s.tripRoughTime,
+    aiBudget: s.aiBudget,
+    taskPace: s.taskPace,
+    taskInterests: s.taskInterests,
+    cities: s.cities,
+    spots: s.spots,
+    dailyPlans: s.dailyPlans as unknown as DailyPlan[],
+  })
+}
+
+/** @deprecated Prefer collectTripDocument; kept for transitional call sites. */
 export function collectTripContext(get: GetFn) {
   const s = get()
   return {
@@ -182,4 +209,12 @@ export function collectTripContext(get: GetFn) {
     spots: s.spots,
     dailyPlans: s.dailyPlans as unknown as DailyPlan[],
   }
+}
+
+export function collectBriefLine(get: GetFn): string {
+  return formatBriefLineFromDocument(collectTripDocument(get))
+}
+
+export function collectCityNames(get: GetFn): string[] {
+  return documentCityNames(collectTripDocument(get))
 }

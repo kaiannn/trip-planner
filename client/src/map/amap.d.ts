@@ -294,6 +294,30 @@ declare namespace AMap {
     ): void
   }
 
+  interface DistrictSearchDistrict {
+    name: string
+    adcode?: string
+    level?: string
+    center?: { lng: number; lat: number } | string
+  }
+
+  interface DistrictSearchResult {
+    info: string
+    districtList?: DistrictSearchDistrict[]
+  }
+
+  class DistrictSearch {
+    constructor(opts?: {
+      level?: string
+      subdistrict?: number
+      extensions?: string
+    })
+    search(
+      keyword: string,
+      callback: (status: string, result: DistrictSearchResult) => void,
+    ): void
+  }
+
   interface PlaceSearchPoi {
     id?: string
     name: string

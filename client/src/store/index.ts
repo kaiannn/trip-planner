@@ -41,7 +41,7 @@ export const useTripStore = create<StoreWithLogs>()(
     }),
     {
       name: 'trip-planner-storage',
-      version: 4,
+      version: 5,
       migrate: (persistedState) => {
         try {
           const s = persistedState as
@@ -54,8 +54,26 @@ export const useTripStore = create<StoreWithLogs>()(
                 }>
                 cities?: unknown[]
                 dataSource?: 'empty' | 'demo' | 'user'
+                tripRoughTime?: string
+                tripExpectation?: string
               }
             | undefined
+          // v5: pull legacy packed “时间：…” out of tripExpectation into tripRoughTime
+          if (s && typeof s === 'object' && !s.tripRoughTime && s.tripExpectation) {
+            const lines = String(s.tripExpectation).split('\n')
+            const timeLine = lines.find((l) => l.startsWith('时间：') || l.startsWith('时间:'))
+            if (timeLine) {
+              const body = timeLine.replace(/^时间：?/, '')
+              s.tripRoughTime = body
+                .split(/[，,]/)
+                .map((p) => p.trim())
+                .filter((p) => p && !/^约\s*\d+\s*天$/.test(p))
+                .join('，')
+              s.tripExpectation = lines
+                .filter((l) => l !== timeLine && l.trim())
+                .join('\n')
+            }
+          }
           if (s?.spots?.length) {
             s.spots = s.spots.map((sp) => {
               let next = sp
@@ -105,6 +123,7 @@ export const useTripStore = create<StoreWithLogs>()(
         tripEnd: state.tripEnd,
         tripExpectation: state.tripExpectation,
         tripType: state.tripType,
+        tripRoughTime: state.tripRoughTime,
         aiCityId: state.aiCityId,
         aiBudget: state.aiBudget,
         taskPace: state.taskPace,

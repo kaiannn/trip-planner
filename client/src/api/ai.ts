@@ -1,4 +1,5 @@
 import type { TripContextPayload } from '../lib/aiPrompt'
+import { normalizeAiSections } from '../lib/tripModel'
 import { useSettingsStore } from '../store/settingsStore'
 import type { AiSection } from '../types'
 import {
@@ -103,8 +104,11 @@ async function callLlm(
 
 function parseSectionsFromJson(data: unknown): AiSection[] {
   const obj = data as Record<string, unknown>
-  if (obj && typeof obj === 'object' && 'sections' in obj) return Array.isArray(obj.sections) ? obj.sections : []
-  return []
+  const raw =
+    obj && typeof obj === 'object' && 'sections' in obj && Array.isArray(obj.sections)
+      ? obj.sections
+      : []
+  return normalizeAiSections(raw) as unknown as AiSection[]
 }
 
 // ── Public API ──
@@ -161,7 +165,10 @@ export async function streamAiRecommend(
       }
       try {
         const arr = JSON.parse(candidate)
-        if (Array.isArray(arr) && arr.length > lastSectionsCount) { lastSectionsCount = arr.length; handlers.onSections?.(arr) }
+        if (Array.isArray(arr) && arr.length > lastSectionsCount) {
+          lastSectionsCount = arr.length
+          handlers.onSections?.(normalizeAiSections(arr) as unknown as AiSection[])
+        }
       } catch { /* partial */ }
     }
 

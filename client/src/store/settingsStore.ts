@@ -8,6 +8,8 @@ interface SettingsState {
   /** Web 服务 Key（restapi）— 与地图 JS Key 不是同一个 */
   amapWebServiceKey: string
   settingsOpen: boolean
+  /** The first-run LLM setup dialog has been shown and dismissed once. */
+  llmSetupDismissed: boolean
 }
 
 interface SettingsActions {
@@ -16,6 +18,7 @@ interface SettingsActions {
   setLlmModel: (v: string) => void
   setAmapWebServiceKey: (v: string) => void
   setSettingsOpen: (v: boolean) => void
+  dismissLlmSetup: () => void
   checkKeys: () => void
 }
 
@@ -27,15 +30,20 @@ export const useSettingsStore = create<SettingsState & SettingsActions>()(
       llmModel: 'deepseek-chat',
       amapWebServiceKey: '',
       settingsOpen: false,
+      llmSetupDismissed: false,
 
       setLlmApiKey: (v) => set({ llmApiKey: v }),
       setLlmBaseUrl: (v) => set({ llmBaseUrl: v }),
       setLlmModel: (v) => set({ llmModel: v }),
       setAmapWebServiceKey: (v) => set({ amapWebServiceKey: v }),
       setSettingsOpen: (v) => set({ settingsOpen: v }),
+      dismissLlmSetup: () =>
+        set({ llmSetupDismissed: true, settingsOpen: false }),
 
       checkKeys: () => {
-        if (!get().llmApiKey) set({ settingsOpen: true })
+        if (!get().llmApiKey && !get().llmSetupDismissed) {
+          set({ settingsOpen: true })
+        }
       },
     }),
     {
@@ -45,6 +53,7 @@ export const useSettingsStore = create<SettingsState & SettingsActions>()(
         llmBaseUrl: state.llmBaseUrl,
         llmModel: state.llmModel,
         amapWebServiceKey: state.amapWebServiceKey,
+        llmSetupDismissed: state.llmSetupDismissed,
       }),
     },
   ),

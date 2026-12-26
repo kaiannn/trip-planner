@@ -6,6 +6,8 @@ export interface UiState {
   dayPlanOpen: boolean
   dayPlanEditDayId: string | null
   tripWizardOpen: boolean
+  /** Full-page start form shown over the map to edit trip meta. */
+  startEditOpen: boolean
   spotDetailSpot: Spot | null
   poolCityFilter: string
   pendingMapCoords: { lat: number; lng: number } | null
@@ -21,6 +23,7 @@ export interface UiActions {
   setDayPlanOpen: (v: boolean) => void
   openDayPlanFor: (dayId: string) => void
   setTripWizardOpen: (v: boolean) => void
+  setStartEditOpen: (v: boolean) => void
   setSpotDetail: (s: Spot | null) => void
   setPoolCityFilter: (v: string) => void
   setPendingMapCoords: (c: { lat: number; lng: number } | null) => void
@@ -36,6 +39,7 @@ export const initialUiState: UiState = {
   dayPlanOpen: false,
   dayPlanEditDayId: null,
   tripWizardOpen: false,
+  startEditOpen: false,
   spotDetailSpot: null,
   poolCityFilter: '',
   pendingMapCoords: null,
@@ -54,6 +58,7 @@ export function createUiActions(set: SetFn): UiActions {
     openDayPlanFor: (dayId) =>
       set({ dayPlanOpen: true, dayPlanEditDayId: dayId }),
     setTripWizardOpen: (v) => set({ tripWizardOpen: v }),
+    setStartEditOpen: (v) => set({ startEditOpen: v }),
     setSpotDetail: (spot) => set({ spotDetailSpot: spot }),
     setPoolCityFilter: (v) => set({ poolCityFilter: v }),
     setPendingMapCoords: (c) =>

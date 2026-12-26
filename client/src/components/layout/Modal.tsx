@@ -23,6 +23,13 @@ export function Modal({
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
   const prevFocusRef = useRef<HTMLElement | null>(null)
+  // Keep the latest onClose without making it an effect dependency. Callers
+  // commonly pass an inline arrow; a new identity on every parent render
+  // would otherwise re-run focus management (and steal focus mid-typing).
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
 
   useEffect(() => {
     if (!open) return
@@ -44,7 +51,7 @@ export function Modal({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (e.key !== 'Tab') return
@@ -67,7 +74,7 @@ export function Modal({
       document.removeEventListener('keydown', onKey)
       prevFocusRef.current?.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 

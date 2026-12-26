@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Header } from './components/Header'
 import { MapLayout } from './components/layout/MapLayout'
+import { StartTripPage } from './components/onboarding/StartTripPage'
 import { SettingsModal } from './components/modals/SettingsModal'
 import { SpotDetailModal } from './components/modals/SpotDetailModal'
 import { SpotPoolModal } from './components/modals/SpotPoolModal'
@@ -13,6 +14,9 @@ import { ToastHost } from './components/feedback/ToastHost'
 
 export default function App() {
   const checkKeys = useSettingsStore((s) => s.checkKeys)
+  const cities = useTripStore((s) => s.cities)
+  const spots = useTripStore((s) => s.spots)
+  const startEditOpen = useTripStore((s) => s.startEditOpen)
 
   useEffect(() => {
     seedWebServiceKeyFromEnv()
@@ -27,12 +31,25 @@ export default function App() {
     return () => window.clearTimeout(t)
   }, [])
 
+  // Defensive against bad rehydrate — do not crash the shell.
+  const safeCities = cities ?? []
+  const safeSpots = spots ?? []
+  const isEmptyTrip = safeCities.length === 0 && safeSpots.length === 0
+  const showStartPage = isEmptyTrip || startEditOpen
+
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-slate-100">
-      <Header />
-      {/* Map owns the entire remaining viewport — panels float on top. */}
+      <Header hideTripMeta={showStartPage} />
+      {/* Full-page start/edit vs map workspace — not an overlay on the map. */}
       <main className="relative min-h-0 flex-1">
-        <MapLayout />
+        {showStartPage ? (
+          <StartTripPage
+            key={isEmptyTrip ? 'create' : 'edit'}
+            editMode={!isEmptyTrip}
+          />
+        ) : (
+          <MapLayout />
+        )}
       </main>
       <SpotPoolModal />
       <TripWizardModal />

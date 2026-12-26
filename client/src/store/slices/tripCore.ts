@@ -17,6 +17,12 @@ import { allPlannedSpotIds } from '../../lib/resolveDayPath'
 import { packSpotsIntoDays, type PackableSpot } from '../../lib/dayPack'
 import { effectiveVisitMinutes } from '../../lib/visitTime'
 import type { TaskPace } from '../../lib/taskBrief'
+import {
+  normalizeStartCities,
+  requestedDayCount,
+  validateStartTrip,
+  type StartTripInput,
+} from '../../lib/startTrip'
 
 /** empty = no trip; demo = sample loaded; user = real edits (or non-demo data). */
 export type TripDataSource = 'empty' | 'demo' | 'user'
@@ -32,15 +38,21 @@ export interface TripCoreState {
   tripTitle: string
   tripStart: string
   tripEnd: string
+  /** Free-form notes / 旅行期望. Time packing is no longer written here. */
   tripExpectation: string
   tripType: string
+  /** Fuzzy period, e.g. “五一前后”. First-class (not buried in expectation). */
+  tripRoughTime: string
   autoSeedPending: { city: City; pois: AmapPoi[] } | null
   dataSource: TripDataSource
 }
 
 export interface TripCoreActions {
   setTripField: (
-    field: keyof Pick<TripCoreState, 'tripTitle' | 'tripStart' | 'tripEnd' | 'tripExpectation' | 'tripType'>,
+    field: keyof Pick<
+      TripCoreState,
+      'tripTitle' | 'tripStart' | 'tripEnd' | 'tripExpectation' | 'tripType' | 'tripRoughTime'
+    >,
     value: string,
   ) => void
   addCity: (name: string, lat?: number, lng?: number) => City
@@ -77,6 +89,13 @@ export interface TripCoreActions {
   packUnassignedSpots: () => { packed: number; leftover: number; daysTouched: number }
   confirmAutoSeed: () => void
   cancelAutoSeed: () => void
+  /** Start page: seed cities + trip meta + task brief without calling LLM. */
+  startTrip: (input: StartTripInput) => boolean
+  /**
+   * Start page save when a trip already exists: sync ordered cities
+   * (keep existing ids / spots) and rewrite meta + brief.
+   */
+  saveStartTrip: (input: StartTripInput) => boolean
   loadDemoData: () => void
   clearTrip: () => void
   /** Promote demo → user when the traveler edits the trip. */
@@ -92,6 +111,7 @@ export const initialTripCoreState: TripCoreState = {
   tripEnd: '',
   tripExpectation: '',
   tripType: '',
+  tripRoughTime: '',
   autoSeedPending: null,
   dataSource: 'empty',
 }
@@ -460,14 +480,11 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
     ensureDaysForDateRange: () => {
       markUserTrip()
       const s = get()
-      let daysCount = 3
-      if (s.tripStart && s.tripEnd) {
-        const start = new Date(s.tripStart)
-        const end = new Date(s.tripEnd)
-        if (!isNaN(start.getTime()) && !isNaN(end.getTime()) && end >= start) {
-          daysCount = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1
-        }
-      }
+      let daysCount = requestedDayCount({
+        tripStart: s.tripStart,
+        tripEnd: s.tripEnd,
+        taskDays: s.taskDays,
+      })
       if (daysCount > 14) {
         useLogStore.getState().pushLog(`行程跨度 ${daysCount} 天太长,自动只创建前 14 天。`, 'warn')
         daysCount = 14
@@ -601,7 +618,129 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
       useLogStore.getState().pushLog('已取消自动加入高德景点，你可以稍后在景点池中手动获取。')
     },
 
+    startTrip: (input) => {
+      const error = validateStartTrip(input)
+      if (error) {
+        useLogStore.getState().pushLog(error, 'warn')
+        return false
+      }
+      const cities = normalizeStartCities(input.cities)
+      if (!cities.length) return false
+
+      // A new trip must not inherit recommendations or brief fields from the
+      // previous one (clear → start, demo → start, etc.).
+      get().resetAi()
+
+      // Seed destination list first (order follows input sequence).
+      cities.forEach((c) => {
+        get().addCity(c.name, c.lat, c.lng)
+      })
+
+      set({
+        tripTitle: input.tripTitle.trim(),
+        tripStart: input.tripStart,
+        tripEnd: input.tripEnd,
+        // notes only — rough time is tripRoughTime; days are taskDays
+        tripExpectation: input.notes.trim(),
+        tripType: input.tripType.trim(),
+        tripRoughTime: input.roughTime.trim(),
+        aiBudget: input.aiBudget.trim(),
+        taskPace: input.taskPace,
+        taskInterests: input.taskInterests.filter((x) => x.trim()),
+        taskDays: input.taskDays,
+        dataSource: 'user',
+        aiDirty: true,
+        startEditOpen: false,
+      })
+
+      // A fresh trip must not land on the map with zero days: DayTimeline
+      // returns null for 0 plans, which used to make "开始规划" a dead end.
+      get().ensureDaysForDateRange()
+
+      const names = cities.map((c) => c.name).join(' → ')
+      const timeBits: string[] = []
+      if (input.tripStart && input.tripEnd) {
+        timeBits.push(`${input.tripStart} ~ ${input.tripEnd}`)
+      } else if (input.taskDays) {
+        timeBits.push(`约 ${input.taskDays} 天`)
+      }
+      if (input.roughTime.trim()) timeBits.push(input.roughTime.trim())
+      useLogStore.getState().pushLog(
+        `已开始行程：${names}${timeBits.length ? `（${timeBits.join('，')}）` : ''}。行程信息已写入简报，未自动调用 AI。`,
+      )
+      return true
+    },
+
+    saveStartTrip: (input) => {
+      const error = validateStartTrip(input)
+      if (error) {
+        useLogStore.getState().pushLog(error, 'warn')
+        return false
+      }
+      const existing = get().cities
+      if (!existing.length) return get().startTrip(input)
+
+      const incoming = normalizeStartCities(input.cities)
+      if (!incoming.length) return false
+
+      const byId = new Map(existing.map((c) => [c.id, c]))
+      const nextCities: City[] = incoming.map((c, order) => {
+        const match = c.id ? byId.get(c.id) : undefined
+        const location =
+          c.lat !== undefined && c.lng !== undefined
+            ? { lat: c.lat, lng: c.lng }
+            : match?.location
+        return {
+          id: match?.id ?? uid('city'),
+          name: c.name,
+          order,
+          ...(location ? { location } : {}),
+        }
+      })
+      const nextIds = new Set(nextCities.map((c) => c.id))
+      const removedCityIds = existing
+        .filter((c) => !nextIds.has(c.id))
+        .map((c) => c.id)
+
+      set((s) => ({
+        cities: nextCities,
+        spots: removedCityIds.length
+          ? s.spots.filter((sp) => !removedCityIds.includes(sp.cityId))
+          : s.spots,
+        dailyPlans: removedCityIds.length
+          ? s.dailyPlans.filter((d) => !removedCityIds.includes(d.cityId))
+          : s.dailyPlans,
+        tripTitle: input.tripTitle.trim(),
+        tripStart: input.tripStart,
+        tripEnd: input.tripEnd,
+        tripExpectation: input.notes.trim(),
+        tripType: input.tripType.trim(),
+        tripRoughTime: input.roughTime.trim(),
+        aiBudget: input.aiBudget.trim(),
+        taskPace: input.taskPace,
+        taskInterests: input.taskInterests.filter((x) => x.trim()),
+        taskDays: input.taskDays,
+        dataSource: 'user',
+        aiDirty: true,
+        startEditOpen: false,
+      }))
+
+      const names = nextCities.map((c) => c.name).join(' → ')
+      useLogStore.getState().pushLog(
+        `已更新行程信息：${names}。景点与日程保留；未自动调用 AI。`,
+      )
+      if (removedCityIds.length) {
+        useLogStore.getState().pushLog(
+          `已移除 ${removedCityIds.length} 个未在列表中的城市及其关联景点/日程。`,
+          'warn',
+        )
+      }
+      get().scheduleAiRefresh()
+      return true
+    },
+
     loadDemoData: () => {
+      get().resetAi()
       set({
         cities: [...DEMO_CITIES],
         spots: [...DEMO_SPOTS],
@@ -611,10 +750,14 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
         tripEnd: DEMO_TRIP_META.end,
         tripExpectation: DEMO_TRIP_META.expectation,
         tripType: DEMO_TRIP_META.type,
+        tripRoughTime: '',
         autoSeedPending: null,
         dataSource: 'demo',
         mapFocusDayId: null,
         mapFocusSpotId: null,
+        startEditOpen: false,
+        dayPlanOpen: false,
+        dayPlanEditDayId: null,
       } as Partial<TripCoreState>)
       useLogStore.getState().pushLog('已加载示例数据：杭州 3 天（仅演示，编辑后会变为你的行程）。')
       get().bumpMapRedraw()
@@ -623,6 +766,7 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
     },
 
     clearTrip: () => {
+      get().resetAi()
       set({
         cities: [],
         spots: [],
@@ -632,10 +776,18 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
         tripEnd: '',
         tripExpectation: '',
         tripType: '',
+        tripRoughTime: '',
         autoSeedPending: null,
         dataSource: 'empty',
         mapFocusDayId: null,
         mapFocusSpotId: null,
+        startEditOpen: false,
+        dayPlanOpen: false,
+        dayPlanEditDayId: null,
+        spotDetailSpot: null,
+        pendingMapCoords: null,
+        pendingMapSuggestedName: null,
+        pendingMapSuggestedAddress: null,
       } as Partial<TripCoreState>)
       useLogStore.getState().pushLog('已清空行程数据。')
       get().bumpMapRedraw()

@@ -12,7 +12,7 @@ import { useLogStore } from '../logStore'
 import { useSettingsStore } from '../settingsStore'
 import type { AiFocus, AiItem, AiSection } from '../../types'
 import type { SetFn, GetFn } from '../types'
-import { uid, collectTripContext, convertAmapPois } from '../utils'
+import { uid, collectTripDocument, convertAmapPois } from '../utils'
 import {
   buildTaskBrief,
   missingSlots,
@@ -21,6 +21,13 @@ import {
   type TaskBrief,
   type TaskPace,
 } from '../../lib/taskBrief'
+import {
+  aiItemToLodging,
+  aiItemToSpotDraft,
+  normalizeAiSections,
+  toAiPlaceItems,
+  type AiWireSection,
+} from '../../lib/tripModel'
 import {
   amapTypesForInterests,
   type CoarseFilterPoi,
@@ -68,6 +75,8 @@ export interface AiActions {
   setTaskPace: (pace: TaskPace | '') => void
   toggleTaskInterest: (interest: string) => void
   setTaskDays: (days: number | null) => void
+  /** Abort in-flight work and drop everything derived from a previous trip. */
+  resetAi: () => void
   getTaskBrief: () => TaskBrief
   getMissingSlots: () => MissingSlot[]
   applyAiSpotItem: (item: AiItem) => void
@@ -115,6 +124,8 @@ export function createAiActions(set: SetFn, get: GetFn): AiActions {
     }
   }
 
+  const document = () => collectTripDocument(get)
+
   return {
     setAiCityId: (id) => set({ aiCityId: id }),
     setAiBudget: (v) => set({ aiBudget: v, aiDirty: true }),
@@ -127,16 +138,21 @@ export function createAiActions(set: SetFn, get: GetFn): AiActions {
         aiDirty: true,
       })),
     setTaskDays: (days) => set({ taskDays: days, aiDirty: true }),
+    resetAi: () => {
+      const timer = get().aiRefreshTimer
+      if (timer) clearTimeout(timer)
+      abortPendingAiRequest()
+      set({ ...initialAiState })
+    },
     getTaskBrief: () => buildTaskBrief(collectBriefSource()),
     getMissingSlots: () => missingSlots(buildTaskBrief(collectBriefSource())),
 
     requestAiRecommendations: async (focus: AiFocus = 'all') => {
       const s = get()
       const focusCityId = s.aiCityId || s.cities[0]?.id || ''
-      const budgetPerDay = parseFloat(s.aiBudget) || 0
-      const trip = collectTripContext(get)
-      const brief = buildTaskBrief(collectBriefSource())
-      const prompt = buildAiPrompt({ trip, focusCityId, budgetPerDay, focus, brief })
+      const doc = document()
+      const budgetPerDay = doc.brief.budgetPerDay ?? 0
+      const prompt = buildAiPrompt({ document: doc, focusCityId, budgetPerDay, focus })
       set({
         aiStatus: '正在向后端请求 AI 推荐…',
         aiPromptText: prompt,
@@ -207,13 +223,12 @@ export function createAiActions(set: SetFn, get: GetFn): AiActions {
         useLogStore.getState().pushLog('无法应用景点:当前没有可用城市。', 'error')
         return
       }
-      const name = item.title || 'AI 推荐景点'
-      if (typeof item.lat === 'number' && typeof item.lng === 'number') {
-        s.addSpot({
-          kind: 'sight', cityId: city.id, name,
-          location: { lat: item.lat, lng: item.lng },
-          guideUrl: item.guideUrl, visitTimeText: item.summary, innerTransport: item.innerTransport,
-        } as Omit<Spot, 'id'>)
+      const place = toAiPlaceItems([{ type: 'spots', items: [item] }])[0]
+      if (!place) return
+      const name = place.name || 'AI 推荐景点'
+      const draft = aiItemToSpotDraft(place, city.id)
+      if (draft?.location) {
+        s.addSpot(draft)
         useLogStore.getState().pushLog(`已将 AI 推荐景点加入:${name}`)
         return
       }
@@ -230,12 +245,14 @@ export function createAiActions(set: SetFn, get: GetFn): AiActions {
             return
           }
           const loc = result.geocodes[0].location
-          s.addSpot({
-            kind: 'sight', cityId: city.id, name,
-            location: { lat: loc.lat, lng: loc.lng },
-            guideUrl: item.guideUrl, visitTimeText: item.summary, innerTransport: item.innerTransport,
-          } as Omit<Spot, 'id'>)
-          useLogStore.getState().pushLog(`已将 AI 推荐景点加入:${name} (通过地理编码定位)`)
+          const withLoc = aiItemToSpotDraft(
+            { ...place, location: { lat: loc.lat, lng: loc.lng } },
+            city.id,
+          )
+          if (withLoc) {
+            s.addSpot(withLoc)
+            useLogStore.getState().pushLog(`已将 AI 推荐景点加入:${name} (通过地理编码定位)`)
+          }
         })
       } catch {
         useLogStore.getState().pushLog(`无法添加「${name}」:地理编码抛出异常,跳过。`, 'warn')
@@ -251,7 +268,10 @@ export function createAiActions(set: SetFn, get: GetFn): AiActions {
         useLogStore.getState().pushLog('当前城市没有对应的每日行程，无法填入住宿。', 'warn')
         return
       }
-      const lodging = { name: item.title || 'AI 推荐住宿', address: item.meta || item.detail || item.summary || '' }
+      const place = toAiPlaceItems([{ type: 'lodging', items: [item] }])[0]
+      const lodging = place
+        ? aiItemToLodging(place)
+        : { name: item.title || 'AI 推荐住宿', address: item.meta || item.detail || item.summary || '' }
       set((st) => ({
         dailyPlans: st.dailyPlans.map((d) => (d.id === targetDay.id ? { ...d, lodging } : d)),
       }))
@@ -265,42 +285,43 @@ export function createAiActions(set: SetFn, get: GetFn): AiActions {
       if (!day) { useLogStore.getState().pushLog('未找到该天的行程数据。', 'error'); return }
       const city = s.cities.find((c) => c.id === day.cityId)
       if (!city) { useLogStore.getState().pushLog('未找到该天所在城市。', 'error'); return }
-      const budgetPerDay = parseFloat(s.aiBudget) || 0
+      const doc = document()
       const base = buildAiPrompt({
-        trip: collectTripContext(get),
+        document: doc,
         focusCityId: city.id,
-        budgetPerDay,
+        budgetPerDay: doc.brief.budgetPerDay ?? 0,
         focus: 'all',
-        brief: buildTaskBrief(collectBriefSource()),
       })
       const extra = `\n\n【额外要求】\n仅针对第 ${day.dayIndex} 天（${city.name}），补充 1-3 个新景点候选，优先与当日已有景点动线相近的小众景点。`
       useLogStore.getState().pushLog(`正在为第 ${day.dayIndex} 天（${city.name}）请求 AI 补充景点...`)
       try {
-        const sections = await fetchAiRecommend(base + extra)
-        const spotSections = sections.filter((sec: AiSection) => sec.type === 'spots')
-        if (!spotSections.length) { useLogStore.getState().pushLog('AI 未返回补充景点。', 'warn'); return }
+        const raw = await fetchAiRecommend(base + extra)
+        const sections = normalizeAiSections(raw as AiWireSection[])
+        const placeItems = toAiPlaceItems(
+          sections.filter((sec) => sec.type === 'spots'),
+        ).filter((p) => p.kind === 'sight')
+        if (!placeItems.length) { useLogStore.getState().pushLog('AI 未返回补充景点。', 'warn'); return }
         set({ aiCityId: city.id })
         let added = 0
         const spots = [...s.spots]
         const dailyPlans = [...s.dailyPlans]
         const d = dailyPlans.find((x) => x.id === dayId)
         if (!d) return
-        for (const sec of spotSections) {
-          for (const item of sec.items || []) {
-            const name = (item.title || '').trim()
-            if (!name) continue
-            const lat = typeof item.lat === 'number' ? item.lat : city.location?.lat
-            const lng = typeof item.lng === 'number' ? item.lng : city.location?.lng
-            if (typeof lat === 'number' && typeof lng === 'number' && isDuplicateSpot(spots, city.id, name, lat, lng)) continue
-            const id = uid('spot_ai_day')
-            spots.push({
-              kind: 'sight', id, cityId: city.id, name,
-              location: { lat: typeof lat === 'number' ? lat : 0, lng: typeof lng === 'number' ? lng : 0 },
-              guideUrl: item.guideUrl, visitTimeText: item.summary, innerTransport: item.innerTransport,
-            })
-            d.spotOrder.push(id)
-            added++
-          }
+        for (const place of placeItems) {
+          const name = place.name.trim()
+          if (!name) continue
+          const lat = place.location?.lat ?? city.location?.lat
+          const lng = place.location?.lng ?? city.location?.lng
+          if (typeof lat === 'number' && typeof lng === 'number' && isDuplicateSpot(spots, city.id, name, lat, lng)) continue
+          const draft = aiItemToSpotDraft(
+            { ...place, location: { lat: lat ?? 0, lng: lng ?? 0 } },
+            city.id,
+          )
+          if (!draft) continue
+          const id = uid('spot_ai_day')
+          spots.push({ ...draft, id } as Spot)
+          d.spotOrder.push(id)
+          added++
         }
         if (!added) { useLogStore.getState().pushLog('AI 补充景点与现有景点高度重复。', 'warn'); return }
         set({ spots, dailyPlans } as Partial<AiState>)

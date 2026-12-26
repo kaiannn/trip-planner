@@ -1,9 +1,14 @@
 import { useTripStore } from '../store'
+import { collectTripDocument } from '../store/utils'
 import { useLogStore } from '../store/logStore'
+import type { TripDocument } from './tripModel'
 
 export interface TripExportPayload {
-  version: 1
+  version: 2
   exportedAt: string
+  /** Canonical trip document — same shape AI/UI consume. */
+  trip: TripDocument
+  /** Legacy flat fields for older importers. */
   tripTitle: string
   tripStart: string
   tripEnd: string
@@ -16,9 +21,11 @@ export interface TripExportPayload {
 
 export function buildTripExport(): TripExportPayload {
   const s = useTripStore.getState()
+  const trip = collectTripDocument(useTripStore.getState)
   return {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
+    trip,
     tripTitle: s.tripTitle,
     tripStart: s.tripStart,
     tripEnd: s.tripEnd,

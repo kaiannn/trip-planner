@@ -4,7 +4,6 @@ import {
   usePanelSize,
   readStoredPanelPos,
   writeStoredPanelPos,
-  clearStoredPanelPos,
   type PanelRect,
   type ResizeCorner,
 } from '../../hooks/usePanelSize'
@@ -140,16 +139,17 @@ export function FloatingPanel({
 
   const sized = resizable
 
-  // Clear floating pos when dock reset key changes — but NOT on first mount
-  // (otherwise every reload would wipe the saved default position).
+  // When the dock hint changes (e.g. the organizer opens), re-dock only
+  // panels the traveler has not manually positioned. A saved drag position
+  // must never be wiped — opening the organizer should not destroy a layout.
   const firstDockReset = useRef(true)
   useEffect(() => {
     if (firstDockReset.current) {
       firstDockReset.current = false
       return
     }
+    if (readStoredPanelPos(posId)) return
     setPos(null)
-    clearStoredPanelPos(posId)
   }, [resetDockKey, posId])
 
   // Restore last dragged position once parent size is known (once)
@@ -325,8 +325,10 @@ export function FloatingPanel({
         </button>
       </div>
       {!collapsed && (
-        <div className={clsx('min-h-0 flex-1 overflow-hidden', bodyClassName)}>
-          <div className="h-full overflow-y-auto p-3">{children}</div>
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <div className={clsx('h-full overflow-y-auto p-3', bodyClassName)}>
+            {children}
+          </div>
         </div>
       )}
       {resizable && !collapsed && (

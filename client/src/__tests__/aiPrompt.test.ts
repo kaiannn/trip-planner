@@ -110,8 +110,8 @@ describe('buildAiPrompt', () => {
     expect(prompt).toContain('美食、人文')
   })
 
-  it('omits task brief block when not provided', () => {
+  it('always embeds the unified brief block (even when sparse)', () => {
     const prompt = buildAiPrompt({ trip: baseTrip, focusCityId: 'c1', budgetPerDay: 0 })
-    expect(prompt).not.toContain('任务简报')
+    expect(prompt).toContain('任务简报')
   })
 })

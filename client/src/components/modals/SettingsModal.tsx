@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTripStore } from '../../store'
 import { exportTripJson } from '../../lib/tripExport'
+import { exportTripGuidePrint } from '../../lib/tripGuide'
 import { Btn, Field, inputClass } from '../ui'
 import { Modal } from '../layout/Modal'
 
@@ -26,6 +27,7 @@ export function SettingsModal() {
   const setLlmBaseUrl = useSettingsStore((s) => s.setLlmBaseUrl)
   const setLlmModel = useSettingsStore((s) => s.setLlmModel)
   const setAmapWebServiceKey = useSettingsStore((s) => s.setAmapWebServiceKey)
+  const dismissLlmSetup = useSettingsStore((s) => s.dismissLlmSetup)
   const clearTrip = useTripStore((s) => s.clearTrip)
 
   const [localLlm, setLocalLlm] = useState(llmApiKey)
@@ -46,15 +48,24 @@ export function SettingsModal() {
   }, [open, llmApiKey, llmBaseUrl, llmModel, amapWebServiceKey])
 
   const handleSave = () => {
-    setLlmApiKey(localLlm.trim())
+    const nextLlmKey = localLlm.trim()
+    setLlmApiKey(nextLlmKey)
     setLlmBaseUrl(localBaseUrl.trim())
     setLlmModel(localModel.trim())
     setAmapWebServiceKey(sanitizeAmapKey(localAmap))
+    if (!nextLlmKey) dismissLlmSetup()
     setOpen(false)
   }
 
+  // Closing without configuring a key should still count as "seen" so the
+  // optional LLM setup does not pop up on every app load.
+  const closeSettings = () => {
+    if (!llmApiKey) dismissLlmSetup()
+    else setOpen(false)
+  }
+
   return (
-    <Modal open={open} onClose={() => setOpen(false)} label="API 设置" panelClassName="max-w-md p-6">
+    <Modal open={open} onClose={closeSettings} label="API 设置" panelClassName="max-w-md p-6">
       <h2 className="mb-1 text-base font-bold text-slate-900">API 设置</h2>
       <p className="mb-5 text-[12px] leading-relaxed text-slate-500">
         所有 Key 仅保存在浏览器本地，不会上传到任何服务器。
@@ -145,7 +156,14 @@ export function SettingsModal() {
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Btn onClick={() => exportTripJson()}>导出行程 JSON</Btn>
+          <Btn variant="primary" onClick={() => exportTripGuidePrint()}>
+            导出 PDF 攻略
+          </Btn>
         </div>
+        <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+          PDF 攻略内容与应用内行程字段一致（城市、日期、日程、住宿、景点顺序），
+          适用于签证材料等正式场景；在打印对话框中选择「另存为 PDF」。
+        </p>
       </section>
 
       <section className="mt-4 rounded-lg border border-red-200/80 bg-red-50/60 p-3">
@@ -169,7 +187,7 @@ export function SettingsModal() {
       </section>
 
       <div className="mt-6 flex items-center justify-end gap-2">
-        <Btn variant="ghost" onClick={() => setOpen(false)}>
+        <Btn variant="ghost" onClick={closeSettings}>
           取消
         </Btn>
         <Btn variant="primary" onClick={handleSave}>

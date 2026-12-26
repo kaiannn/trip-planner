@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 type Tip = AMap.AutoCompleteTip
 
@@ -21,12 +22,22 @@ interface Props {
   disabled?: boolean
 }
 
+interface MenuPos {
+  left: number
+  top: number
+  width: number
+  maxHeight: number
+}
+
 /**
  * AMap-powered as-you-type search.
  *
  * - `onChange(name)` fires on every keystroke (for controlled input)
  * - `onPick(value)` fires when the user selects a suggestion; the
  *   parent can then fill in coords / address / poiId.
+ *
+ * The suggestion menu is portaled to document.body so parent
+ * `overflow: auto` (e.g. start-page city list) cannot clip it.
  *
  * If the AMap script hasn't loaded yet, the component degrades to a
  * plain text input so the form still works.
@@ -43,7 +54,9 @@ export function PlaceAutoComplete({
   const [tips, setTips] = useState<Tip[]>([])
   const [open, setOpen] = useState(false)
   const [highlight, setHighlight] = useState(0)
+  const [menuPos, setMenuPos] = useState<MenuPos | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const reqSeq = useRef(0)
   const acRef = useRef<AMap.AutoComplete | null>(null)
   const psRef = useRef<AMap.PlaceSearch | null>(null)
@@ -98,16 +111,51 @@ export function PlaceAutoComplete({
     return () => clearTimeout(t)
   }, [value, disabled])
 
-  // Close on outside click.
+  const syncMenuPos = useCallback(() => {
+    const el = inputRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const gap = 4
+    const below = window.innerHeight - rect.bottom - gap
+    const above = rect.top - gap
+    const preferBelow = below >= 220 || below >= above
+    const maxHeight = Math.max(160, Math.min(280, preferBelow ? below : above))
+    setMenuPos({
+      left: rect.left,
+      top: preferBelow ? rect.bottom + gap : rect.top - gap - maxHeight,
+      width: rect.width,
+      maxHeight,
+    })
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!open || tips.length === 0) return
+    syncMenuPos()
+  }, [open, tips.length, syncMenuPos])
+
+  // Close on outside click (portal menu is outside boxRef).
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
-      if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
+      const t = e.target as Node | null
+      if (!t) return
+      if (boxRef.current?.contains(t)) return
+      setOpen(false)
     }
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
   }, [])
+
+  // Keep menu glued to the input while scrolling / resizing.
+  useEffect(() => {
+    if (!open) return
+    const onMove = () => syncMenuPos()
+    window.addEventListener('scroll', onMove, true)
+    window.addEventListener('resize', onMove)
+    return () => {
+      window.removeEventListener('scroll', onMove, true)
+      window.removeEventListener('resize', onMove)
+    }
+  }, [open, syncMenuPos])
 
   const parseLocation = (
     loc: Tip['location'],
@@ -153,13 +201,19 @@ export function PlaceAutoComplete({
       e.preventDefault()
       emitPick(tips[highlight])
     } else if (e.key === 'Escape') {
+      // Dismiss only the suggestion menu. Without this, the keydown bubbles
+      // to the Modal's document listener and closes the whole dialog.
+      e.stopPropagation()
       setOpen(false)
     }
   }
 
+  const showMenu = open && tips.length > 0 && menuPos
+
   return (
     <div ref={boxRef} className={`relative ${className ?? ''}`}>
       <input
+        ref={inputRef}
         className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
         value={value}
         placeholder={placeholder}
@@ -169,37 +223,50 @@ export function PlaceAutoComplete({
         onFocus={() => tips.length > 0 && setOpen(true)}
         onKeyDown={onKeyDown}
       />
-      {open && tips.length > 0 && (
-        <ul className="absolute z-[1100] mt-1 max-h-64 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
-          {tips.map((tip, i) => {
-            const addr =
-              typeof tip.address === 'string'
-                ? tip.address
-                : Array.isArray(tip.address)
-                  ? tip.address.join('')
-                  : ''
-            const secondary = [tip.district, addr].filter(Boolean).join(' · ')
-            return (
-              <li
-                key={`${tip.id ?? ''}-${i}`}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  emitPick(tip)
-                }}
-                onMouseEnter={() => setHighlight(i)}
-                className={`cursor-pointer px-3 py-2 text-sm ${
-                  i === highlight ? 'bg-sky-50 text-sky-900' : 'text-slate-700'
-                }`}
-              >
-                <div className="font-medium">{tip.name}</div>
-                {secondary && (
-                  <div className="mt-0.5 text-xs text-slate-500">{secondary}</div>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      )}
+      {showMenu &&
+        createPortal(
+          <ul
+            className="fixed z-[6000] overflow-auto rounded-lg border border-slate-200 bg-white shadow-xl shadow-slate-900/10"
+            style={{
+              left: menuPos.left,
+              top: menuPos.top,
+              width: menuPos.width,
+              maxHeight: menuPos.maxHeight,
+            }}
+            role="listbox"
+          >
+            {tips.map((tip, i) => {
+              const addr =
+                typeof tip.address === 'string'
+                  ? tip.address
+                  : Array.isArray(tip.address)
+                    ? tip.address.join('')
+                    : ''
+              const secondary = [tip.district, addr].filter(Boolean).join(' · ')
+              return (
+                <li
+                  key={`${tip.id ?? ''}-${i}`}
+                  role="option"
+                  aria-selected={i === highlight}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    emitPick(tip)
+                  }}
+                  onMouseEnter={() => setHighlight(i)}
+                  className={`cursor-pointer px-3 py-2 text-sm ${
+                    i === highlight ? 'bg-sky-50 text-sky-900' : 'text-slate-700'
+                  }`}
+                >
+                  <div className="font-medium">{tip.name}</div>
+                  {secondary && (
+                    <div className="mt-0.5 text-xs text-slate-500">{secondary}</div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>,
+          document.body,
+        )}
     </div>
   )
 }

@@ -20,7 +20,9 @@ const DAY_CHIP_GAP = 8
 const DAY_CHIP_H = 80
 const DAY_STRIP_PAD_Y = 16
 const PANEL_CHROME_X = 28
-const PANEL_HEADER_H = 56
+// Soft-panel header is title + subtitle + padding + border; the 56px
+// estimate clipped the third chip once the body padding bug was fixed.
+const PANEL_HEADER_H = 64
 const HINT_H = 28
 const TREE_EXTRA_H = 240
 

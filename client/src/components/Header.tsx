@@ -8,9 +8,9 @@ import { shortDate } from '../lib/date'
  * Top bar: title, trip name, dates, then text buttons for AI / 骑行路书
  * (same chrome), and settings gear.
  *
- * Easter egg: triple-click "旅程攻略" to load demo data.
+ * Easter egg: triple-click the app title to load demo data.
  */
-export function Header() {
+export function Header({ hideTripMeta = false }: { hideTripMeta?: boolean }) {
   const tripTitle = useTripStore((s) => s.tripTitle)
   const tripStart = useTripStore((s) => s.tripStart)
   const tripEnd = useTripStore((s) => s.tripEnd)
@@ -18,6 +18,8 @@ export function Header() {
   const clearTrip = useTripStore((s) => s.clearTrip)
   const setTripField = useTripStore((s) => s.setTripField)
   const loadDemoData = useTripStore((s) => s.loadDemoData)
+  const setStartEditOpen = useTripStore((s) => s.setStartEditOpen)
+  const cities = useTripStore((s) => s.cities)
   const setSettingsOpen = useSettingsStore((s) => s.setSettingsOpen)
   const llmApiKey = useSettingsStore((s) => s.llmApiKey)
   const setCyclingOpen = useCyclingStore((s) => s.setOpen)
@@ -101,53 +103,65 @@ export function Header() {
               </button>
             </span>
           )}
-          <input
-            className="min-w-[160px] flex-1 border-0 bg-transparent p-0 text-[14px] font-medium text-slate-500 placeholder:text-slate-400 focus:outline-none focus:ring-0 md:max-w-[420px] md:text-[15px]"
-            value={tripTitle}
-            onChange={(e) => setTripField('tripTitle', e.target.value)}
-            placeholder="给这次行程起个名字…"
-            aria-label="行程标题"
-          />
-          {/* Date range: two explicit native date inputs (出发 / 返回).
-              Not a single multi-day picker — each input is one calendar day. */}
-          <div
-            className="inline-flex items-center gap-0.5 rounded-full bg-slate-100/70 px-1.5 py-0.5 text-[12px] font-medium text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
-            title="设定出发与返回日期（各选一天；同一天即单日往返）"
-          >
-            <label className="inline-flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 hover:bg-white/70">
-              <span className="text-[11px] text-slate-400">出发</span>
-              <span className="text-slate-700">{tripStart ? shortDate(tripStart) : '—'}</span>
-              <input
-                type="date"
-                className="sr-only"
-                value={tripStart}
-                onChange={(e) => onStartChange(e.target.value)}
-                aria-label="出发日期"
-              />
-            </label>
-            <span className="text-slate-300" aria-hidden>→</span>
-            <label className="inline-flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 hover:bg-white/70">
-              <span className="text-[11px] text-slate-400">返回</span>
-              <span className="text-slate-700">{tripEnd ? shortDate(tripEnd) : '—'}</span>
-              <input
-                type="date"
-                className="sr-only"
-                value={tripEnd}
-                min={tripStart || undefined}
-                onChange={(e) => onEndChange(e.target.value)}
-                aria-label="返回日期"
-              />
-            </label>
-            {!tripStart && !tripEnd && (
-              <span className="pointer-events-none ml-0.5 text-slate-400">设定日期</span>
-            )}
-          </div>
-          {dateError && (
+          {!hideTripMeta && (
+            <input
+              className="min-w-[160px] flex-1 border-0 bg-transparent p-0 text-[14px] font-medium text-slate-500 placeholder:text-slate-400 focus:outline-none focus:ring-0 md:max-w-[420px] md:text-[15px]"
+              value={tripTitle}
+              onChange={(e) => setTripField('tripTitle', e.target.value)}
+              placeholder="给这次行程起个名字…"
+              aria-label="行程标题"
+            />
+          )}
+          {!hideTripMeta && (
+            <div
+              className="inline-flex items-center gap-0.5 rounded-full bg-slate-100/70 px-1.5 py-0.5 text-[12px] font-medium text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-100"
+              title="设定出发与返回日期（各选一天；同一天即单日往返）"
+            >
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 hover:bg-white/70">
+                <span className="text-[11px] text-slate-400">出发</span>
+                <span className="text-slate-700">{tripStart ? shortDate(tripStart) : '—'}</span>
+                <input
+                  type="date"
+                  className="sr-only"
+                  value={tripStart}
+                  onChange={(e) => onStartChange(e.target.value)}
+                  aria-label="出发日期"
+                />
+              </label>
+              <span className="text-slate-300" aria-hidden>→</span>
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 hover:bg-white/70">
+                <span className="text-[11px] text-slate-400">返回</span>
+                <span className="text-slate-700">{tripEnd ? shortDate(tripEnd) : '—'}</span>
+                <input
+                  type="date"
+                  className="sr-only"
+                  value={tripEnd}
+                  min={tripStart || undefined}
+                  onChange={(e) => onEndChange(e.target.value)}
+                  aria-label="返回日期"
+                />
+              </label>
+              {!tripStart && !tripEnd && (
+                <span className="pointer-events-none ml-0.5 text-slate-400">设定日期</span>
+              )}
+            </div>
+          )}
+          {!hideTripMeta && dateError && (
             <span className="w-full text-[11px] text-rose-600 sm:w-auto" role="alert">
               {dateError}
             </span>
           )}
           <div className="ml-auto flex items-center gap-2">
+            {!hideTripMeta && (cities?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                className="rounded-md border border-slate-200/80 bg-white/60 px-2.5 py-1 text-[12px] font-medium text-slate-700 transition hover:border-sky-300 hover:bg-white hover:text-sky-800"
+                onClick={() => setStartEditOpen(true)}
+                title="返回开始页，修改城市、时间与任务简报"
+              >
+                编辑信息
+              </button>
+            )}
             <button
               type="button"
               className="rounded-md border border-slate-200/80 bg-white/60 px-2.5 py-1 text-[12px] font-medium text-slate-700 transition hover:border-sky-300 hover:bg-white hover:text-sky-800"
