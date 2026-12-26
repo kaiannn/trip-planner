@@ -16,8 +16,8 @@ import {
 import {
   fetchAllModes,
   fetchSegment,
-  TRANSPORT_ICON,
   TRANSPORT_LABEL,
+  TRANSPORT_MAP_LABEL,
 } from '../lib/amapRouting'
 import type { City, DailyPlan, Spot, TransportMode } from '../types'
 
@@ -83,28 +83,24 @@ export function useMapRoutes(
         }
         closeSegmentPopup()
         const wrap = document.createElement('div')
-        wrap.style.minWidth = '200px'
-        wrap.style.fontSize = '12px'
+        wrap.className = 'tp-pop'
         const title = document.createElement('div')
-        title.style.fontWeight = '600'
+        title.className = 'tp-pop-title'
         title.style.marginBottom = '6px'
         const fromName = spots.find((s) => s.id === fromId)?.name ?? '起点'
         const toName = spots.find((s) => s.id === toId)?.name ?? '终点'
         title.textContent = `${fromName} → ${toName}`
         wrap.appendChild(title)
         const list = document.createElement('div')
-        list.style.display = 'grid'
-        list.style.gap = '4px'
+        list.className = 'tp-pop-mode-list'
         const placeholder = document.createElement('div')
-        placeholder.style.color = '#94a3b8'
-        placeholder.style.fontSize = '11px'
-        placeholder.textContent = '加载 4 种交通方式…'
+        placeholder.className = 'tp-pop-meta'
+        placeholder.textContent = '加载交通方式…'
         list.appendChild(placeholder)
         wrap.appendChild(list)
         const hint = document.createElement('div')
+        hint.className = 'tp-pop-meta'
         hint.style.marginTop = '6px'
-        hint.style.fontSize = '10px'
-        hint.style.color = '#94a3b8'
         hint.textContent = '点击切换 · 再点线条关闭'
         wrap.appendChild(hint)
         const iw = new AMapNs.InfoWindow({ offset: new AMapNs.Pixel(0, -8) })
@@ -127,18 +123,27 @@ export function useMapRoutes(
           ;(['driving', 'walking', 'transit'] as TransportMode[]).forEach((m) => {
             const row = document.createElement('button')
             row.type = 'button'
-            row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid #e2e8f0;border-radius:6px;background:#fff;cursor:pointer;text-align:left;font:inherit;color:#334155;'
-            if (m === currentMode) { row.style.background = '#ecfeff'; row.style.borderColor = '#22d3ee'; row.style.fontWeight = '600' }
+            row.className = `tp-pop-mode${m === currentMode ? ' is-active' : ''}`
             const r = all[m]
             const stats = r
               ? `${r.estimated ? '约 ' : ''}${(r.distance / 1000).toFixed(1)} km · ${Math.max(1, Math.round(r.duration / 60))} 分钟${r.estimated ? '（估）' : ''}`
               : '不可达'
-            const detail = r?.summary
-              ? `<div style="margin-top:2px;font-size:10px;color:#64748b;line-height:1.35;">${r.summary}</div>`
-              : ''
-            row.style.flexDirection = 'column'
-            row.style.alignItems = 'stretch'
-            row.innerHTML = `<div style="display:flex;align-items:center;gap:6px;"><span style="width:1.2em;text-align:center">${TRANSPORT_ICON[m]}</span><span style="flex:1">${TRANSPORT_LABEL[m]}</span><span style="color:${r ? '#0f766e' : '#94a3b8'};font-variant-numeric:tabular-nums;">${stats}</span></div>${detail}`
+            const head = document.createElement('div')
+            head.className = 'tp-pop-mode-head'
+            const labelSpan = document.createElement('span')
+            labelSpan.className = 'tp-pop-mode-label'
+            labelSpan.textContent = TRANSPORT_LABEL[m]
+            const statsSpan = document.createElement('span')
+            statsSpan.className = 'tp-pop-mode-stats'
+            statsSpan.textContent = stats
+            head.append(labelSpan, statsSpan)
+            row.appendChild(head)
+            if (r?.summary) {
+              const detail = document.createElement('div')
+              detail.className = 'tp-pop-mode-detail'
+              detail.textContent = r.summary
+              row.appendChild(detail)
+            }
             row.addEventListener('click', () => {
               if (openSegmentInfoRef.current === iw) closeSegmentPopup()
               setSegmentMode(dayId, fromId, toId, m)
@@ -196,16 +201,16 @@ export function useMapRoutes(
                 const midIdx = Math.floor(seg.path.length / 2); const midPoint = seg.path[midIdx]
                 const mid: [number, number] = midPoint && midPoint.length >= 2 ? [midPoint[0], midPoint[1]] : [(a.lng + b.lng) / 2, (a.lat + b.lat) / 2]
                 const km = (seg.distance / 1000).toFixed(1); const min = Math.max(1, Math.round(seg.duration / 60))
-                const label = new AMap.Text({ text: `${TRANSPORT_ICON[mode]} ${seg.estimated ? '约 ' : ''}${km} km · ${min} 分钟`, position: mid, style: routeLabelTextStyle(color) })
+                const label = new AMap.Text({ text: `${TRANSPORT_MAP_LABEL[mode]} ${seg.estimated ? '约 ' : ''}${km} km · ${min} 分钟`, position: mid, style: routeLabelTextStyle() })
                 map.add(label); distanceLabelsRef.current.push(label)
               })
               .catch(() => {
                 if (drawSeqRef.current !== mySeq) return
-                const line = new AMap.Polyline({ path: [[a.lng, a.lat], [b.lng, b.lat]], strokeColor: color, strokeWeight: 4, strokeOpacity: 0.7, strokeStyle: 'dashed' })
+                const line = new AMap.Polyline({ path: [[a.lng, a.lat], [b.lng, b.lat]], strokeColor: color, strokeWeight: 3, strokeOpacity: 0.5, strokeStyle: 'dashed' })
                 map.add(line); routePolylinesRef.current.push(line)
                 line.on('click', () => showSegmentPopup(day.id, fromId, toId, a, b, mode, cityName))
                 const d = distanceInMeters(a.lat, a.lng, b.lat, b.lng)
-                const label = new AMap.Text({ text: `${TRANSPORT_ICON[mode]} ${(d / 1000).toFixed(1)} km (直线)`, position: [(a.lng + b.lng) / 2, (a.lat + b.lat) / 2], style: routeLabelTextStyle(color) })
+                const label = new AMap.Text({ text: `${TRANSPORT_MAP_LABEL[mode]} ${(d / 1000).toFixed(1)} km (直线)`, position: [(a.lng + b.lng) / 2, (a.lat + b.lat) / 2], style: routeLabelTextStyle() })
                 map.add(label); distanceLabelsRef.current.push(label)
               })
           }
@@ -217,9 +222,9 @@ export function useMapRoutes(
           branchGhostLegs(day, locMap).forEach(({ from, to }) => {
             const line = new AMap.Polyline({
               path: [[from.lng, from.lat], [to.lng, to.lat]],
-              strokeColor: color,
+              strokeColor: '#64748b',
               strokeWeight: 2,
-              strokeOpacity: 0.4,
+              strokeOpacity: 0.55,
               strokeStyle: 'dashed',
             })
             map.add(line); routePolylinesRef.current.push(line)
@@ -264,7 +269,7 @@ export function useMapRoutes(
       /** Focused day: spot id → visit order (1-based) for pin glyphs. */
       const orderOnFocusDay = new Map<string, number>()
       const zoom = typeof map.getZoom === 'function' ? map.getZoom() : 0
-      const denseSpots = spots.length > 18
+      const denseSpots = spots.length > 15
       daysToDraw.forEach((day, idx) => {
         const color = DAY_COLORS[idx % DAY_COLORS.length]
         allPlannedSpotIds(day).forEach((sid) => {
@@ -300,10 +305,10 @@ export function useMapRoutes(
           isFocused
           || onFocusDay
           || (isKindPin && !isPool && !isAltGhost)
-          || (!isPool && !isAltGhost && !denseSpots && !focusDayId && zoom >= 12)
-        const label = showLabel
-          ? truncateMapLabel(`${spot.name}${isAltGhost ? ' ·备选' : isPool ? ' ·池' : ''}`)
-          : null
+          || (!isPool && !isAltGhost && !denseSpots && !focusDayId && zoom >= 14)
+        const label = truncateMapLabel(
+          `${spot.name}${isAltGhost ? ' ·备选' : isPool ? ' ·池' : ''}`,
+        )
 
         const marker = new AMap.Marker({
           position: [spot.location.lng, spot.location.lat],
@@ -316,33 +321,61 @@ export function useMapRoutes(
             focused: isFocused,
             ghost: isAltGhost,
             pool: isPool || isAltGhost,
+            showLabel,
           }),
           offset: new AMap.Pixel(0, 0),
           zIndex: isFocused ? 200 : isAltGhost || isPool ? 50 : 100,
           draggable: true,
         })
         marker.on('click', () => {
-          const content = document.createElement('div'); content.className = 'amap-info-content'
-          const nameDiv = document.createElement('div'); nameDiv.style.fontWeight = '600'; nameDiv.style.marginBottom = '4px'
-          nameDiv.textContent = `${SPOT_KIND_LABEL[spot.kind]}${isPool ? '(池)' : ''}: ${spot.name}`; content.appendChild(nameDiv)
-          if (spot.kind === 'sight' && spot.visitTimeText) { const t = document.createElement('div'); t.style.fontSize = '11px'; t.style.color = '#475569'; t.textContent = `时间:${spot.visitTimeText}`; content.appendChild(t) }
-          if (spot.kind === 'hotel' && spot.price) { const t = document.createElement('div'); t.style.fontSize = '11px'; t.style.color = '#475569'; t.textContent = `价格:${spot.price}`; content.appendChild(t) }
-          if (spot.innerTransport) { const t = document.createElement('div'); t.style.fontSize = '11px'; t.style.color = '#475569'; t.textContent = `交通:${spot.innerTransport}`; content.appendChild(t) }
-          if (spot.kind === 'sight' && spot.guideUrl) { const a = document.createElement('a'); a.href = spot.guideUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '攻略链接'; a.style.color = '#0d9488'; a.style.textDecoration = 'underline'; const wrap = document.createElement('div'); wrap.style.marginTop = '4px'; wrap.style.fontSize = '11px'; wrap.appendChild(a); content.appendChild(wrap) }
-          if (spot.kind === 'restaurant' && spot.link) { const a = document.createElement('a'); a.href = spot.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '查看链接'; a.style.color = '#0d9488'; a.style.textDecoration = 'underline'; const wrap = document.createElement('div'); wrap.style.marginTop = '4px'; wrap.style.fontSize = '11px'; wrap.appendChild(a); content.appendChild(wrap) }
+          const content = document.createElement('div')
+          content.className = 'amap-info-content tp-pop'
+          const head = document.createElement('div')
+          head.className = 'tp-pop-head'
+          const nameDiv = document.createElement('div')
+          nameDiv.className = 'tp-pop-title'
+          nameDiv.textContent = spot.name
+          const badge = document.createElement('span')
+          badge.className = 'tp-pop-badge'
+          badge.textContent = `${SPOT_KIND_LABEL[spot.kind]}${isAltGhost ? ' · 备选' : isPool ? ' · 池' : ''}`
+          head.append(nameDiv, badge)
+          content.appendChild(head)
+          const addMeta = (text: string) => {
+            const meta = document.createElement('div')
+            meta.className = 'tp-pop-meta'
+            meta.textContent = text
+            content.appendChild(meta)
+          }
+          if (spot.kind === 'sight' && spot.visitTimeText) addMeta(`建议时长 ${spot.visitTimeText}`)
+          if (spot.kind === 'hotel' && spot.price) addMeta(`价格 ${spot.price}`)
+          if (spot.innerTransport) addMeta(`交通 ${spot.innerTransport}`)
+          const addLink = (href: string, text: string) => {
+            const wrap = document.createElement('div')
+            wrap.className = 'tp-pop-meta'
+            const a = document.createElement('a')
+            a.href = href
+            a.target = '_blank'
+            a.rel = 'noopener noreferrer'
+            a.className = 'tp-pop-link'
+            a.textContent = text
+            wrap.appendChild(a)
+            content.appendChild(wrap)
+          }
+          if (spot.kind === 'sight' && spot.guideUrl) addLink(spot.guideUrl, '攻略链接')
+          if (spot.kind === 'restaurant' && spot.link) addLink(spot.link, '查看链接')
           const sortedDays = dailyPlans.slice().sort((a, b) => a.dayIndex - b.dayIndex)
           const assignedDays = sortedDays.filter((day) => resolveDaySpotOrder(day).includes(spot.id))
           const membership = document.createElement('div')
-          membership.style.cssText = 'margin-top:4px;font-size:11px;color:#64748b'
+          membership.className = 'tp-pop-meta'
           membership.textContent = assignedDays.length
             ? `所属：${assignedDays.map((day) => `第${day.dayIndex}天`).join('、')}`
             : '所属：未安排'
           content.appendChild(membership)
           if (dailyPlans.length) {
             const assignRow = document.createElement('div')
-            assignRow.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:6px'
+            assignRow.className = 'tp-pop-row'
             const assignLabel = document.createElement('span')
-            assignLabel.style.cssText = 'font-size:11px;color:#64748b'
+            assignLabel.className = 'tp-pop-row-label'
             assignLabel.textContent = '加入：'
             assignRow.appendChild(assignLabel)
             const assignedDayIds = new Set(assignedDays.map((day) => day.id))
@@ -350,9 +383,9 @@ export function useMapRoutes(
               if (assignedDayIds.has(day.id)) return
               const dayBtn = document.createElement('button')
               dayBtn.type = 'button'
+              dayBtn.className = 'tp-pop-btn'
               dayBtn.textContent = `D${day.dayIndex}`
               dayBtn.title = `加入第 ${day.dayIndex} 天`
-              dayBtn.style.cssText = 'padding:2px 6px;border-radius:4px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:11px;cursor:pointer'
               dayBtn.addEventListener('click', () => {
                 assignSpotToDay(spot.id, day.id)
                 infoWindowRef.current?.close()
@@ -361,19 +394,26 @@ export function useMapRoutes(
             })
             if (assignRow.children.length > 1) content.appendChild(assignRow)
           }
-          const actionRow = document.createElement('div'); actionRow.style.cssText = 'display:flex;gap:6px;margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0'
-          const editBtn = document.createElement('button'); editBtn.type = 'button'; editBtn.textContent = '编辑'; editBtn.style.cssText = 'padding:3px 10px;border-radius:6px;border:1px solid #14b8a6;background:#14b8a6;color:#fff;font-size:11px;font-weight:600;cursor:pointer;'
-          editBtn.addEventListener('click', () => { setSpotDetail(spot) }); actionRow.appendChild(editBtn)
+          const actionRow = document.createElement('div')
+          actionRow.className = 'tp-pop-actions'
+          const editBtn = document.createElement('button')
+          editBtn.type = 'button'
+          editBtn.className = 'tp-pop-btn tp-pop-btn-primary'
+          editBtn.textContent = '编辑'
+          editBtn.addEventListener('click', () => { setSpotDetail(spot) })
+          actionRow.appendChild(editBtn)
           const removeBtn = document.createElement('button')
           removeBtn.type = 'button'
+          removeBtn.className = 'tp-pop-btn tp-pop-btn-danger'
           removeBtn.textContent = '删除'
           removeBtn.title = '从行程中删除该景点'
-          removeBtn.style.cssText = 'margin-left:auto;padding:3px 10px;border-radius:6px;border:1px solid #fecaca;background:#fff;color:#b91c1c;font-size:11px;font-weight:600;cursor:pointer'
           removeBtn.addEventListener('click', () => {
             if (removeSpot(spot.id)) infoWindowRef.current?.close()
           })
-          actionRow.appendChild(removeBtn); content.appendChild(actionRow)
-          infoWindowRef.current?.setContent(content); infoWindowRef.current?.open(map, marker.getPosition())
+          actionRow.appendChild(removeBtn)
+          content.appendChild(actionRow)
+          infoWindowRef.current?.setContent(content)
+          infoWindowRef.current?.open(map, marker.getPosition())
         })
         marker.on('dragend', () => {
           infoWindowRef.current?.close()

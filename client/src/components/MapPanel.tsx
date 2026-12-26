@@ -229,6 +229,7 @@ export function MapPanel({
         glyph: '+',
         label: '待添加',
         focused: true,
+        showLabel: true,
       }),
       zIndex: 250,
     })
@@ -244,7 +245,9 @@ export function MapPanel({
     const map = mapRef.current
     if (!map) return
     drawRoutes(map, mapFocusDayId)
-  }, [drawRoutes, mapFocusDayId, cities, spots, dailyPlans, mapRedrawNonce])
+    // The map instance is created only once the SDK is ready; redraw as soon
+    // as that happens so spots/routes don't wait for an unrelated data change.
+  }, [drawRoutes, mapFocusDayId, cities, spots, dailyPlans, mapRedrawNonce, scriptReady])
 
   useEffect(() => {
     const map = mapRef.current

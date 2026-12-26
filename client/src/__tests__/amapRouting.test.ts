@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { TRANSPORT_LABEL, TRANSPORT_ICON, TRANSPORT_DASH, estimateSegment } from '../lib/amapRouting'
+import {
+  TRANSPORT_LABEL,
+  TRANSPORT_ICON,
+  TRANSPORT_DASH,
+  TRANSPORT_MAP_LABEL,
+  estimateSegment,
+} from '../lib/amapRouting'
 
 describe('TRANSPORT_LABEL', () => {
   it('has labels for the three offered modes', () => {
@@ -15,6 +21,16 @@ describe('TRANSPORT_ICON', () => {
     expect(TRANSPORT_ICON.driving).toBeTruthy()
     expect(TRANSPORT_ICON.walking).toBeTruthy()
     expect(TRANSPORT_ICON.transit).toBeTruthy()
+  })
+})
+
+describe('TRANSPORT_MAP_LABEL', () => {
+  it('has compact labels for map badges', () => {
+    expect(TRANSPORT_MAP_LABEL).toEqual({
+      driving: '驾车',
+      walking: '步行',
+      transit: '公交',
+    })
   })
 })
 

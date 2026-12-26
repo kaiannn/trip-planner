@@ -23,6 +23,13 @@ export const TRANSPORT_ICON: Record<TransportMode, string> = {
   transit: '🚇',
 }
 
+/** Compact, emoji-free labels for map route badges. */
+export const TRANSPORT_MAP_LABEL: Record<TransportMode, string> = {
+  driving: '驾车',
+  walking: '步行',
+  transit: '公交',
+}
+
 export const TRANSPORT_DASH: Record<TransportMode, 'solid' | 'dashed'> = {
   driving: 'solid',
   walking: 'dashed',

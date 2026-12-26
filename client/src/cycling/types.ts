@@ -29,6 +29,27 @@ export const CYCLING_STOP_KIND_ICON: Record<CyclingStopKind, string> = {
   end: '🏁',
 }
 
+/** Map marker tokens: same visual language as the main map, without emoji. */
+export const CYCLING_STOP_KIND_COLOR: Record<CyclingStopKind, string> = {
+  start: '#059669',
+  checkpoint: '#0284c7',
+  supply: '#d97706',
+  repair: '#dc2626',
+  warn: '#ea580c',
+  overnight: '#7c3aed',
+  end: '#0f172a',
+}
+
+export const CYCLING_STOP_KIND_GLYPH: Record<CyclingStopKind, string> = {
+  start: '起',
+  checkpoint: '点',
+  supply: '补',
+  repair: '修',
+  warn: '!',
+  overnight: '宿',
+  end: '终',
+}
+
 export interface CyclingLatLng {
   lat: number
   lng: number

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useAmapScript } from '../components/map/useAmapScript'
-import { CYCLING_STOP_KIND_ICON } from './types'
+import { CYCLING_STOP_KIND_COLOR, CYCLING_STOP_KIND_GLYPH } from './types'
 import { useCyclingStore } from './store'
+import { injectMapMarkerStyles, spotMarkerHtml } from '../lib/mapMarker'
 
 export function CyclingMap({ className }: { className?: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -48,6 +49,7 @@ export function CyclingMap({ className }: { className?: string }) {
     }
     markersRef.current.forEach((m) => m.setMap(null))
     markersRef.current = []
+    injectMapMarkerStyles()
 
     const overlays: AMap.Overlay[] = []
 
@@ -66,14 +68,15 @@ export function CyclingMap({ className }: { className?: string }) {
 
     for (const stop of stops) {
       if (!stop.location) continue
-      const icon = CYCLING_STOP_KIND_ICON[stop.kind] || '📍'
       const marker = new window.AMap!.Marker({
         position: [stop.location.lng, stop.location.lat],
         title: stop.name,
-        label: {
-          content: `${icon} ${stop.name}`,
-          direction: 'top',
-        },
+        content: spotMarkerHtml({
+          fill: CYCLING_STOP_KIND_COLOR[stop.kind],
+          glyph: CYCLING_STOP_KIND_GLYPH[stop.kind],
+          label: stop.name,
+          showLabel: true,
+        }),
       })
       marker.setMap(map)
       markersRef.current.push(marker)
@@ -84,10 +87,13 @@ export function CyclingMap({ className }: { className?: string }) {
       const marker = new window.AMap!.Marker({
         position: [poi.location.lng, poi.location.lat],
         title: poi.name,
-        label: {
-          content: `🔍 ${poi.name}`,
-          direction: 'bottom',
-        },
+        content: spotMarkerHtml({
+          fill: '#64748b',
+          glyph: '搜',
+          label: poi.name,
+          showLabel: true,
+          pool: true,
+        }),
         zIndex: 80,
       })
       marker.setMap(map)

@@ -14,6 +14,7 @@ const CSS = `
   line-height: 1;
 }
 .tp-mk-label {
+  display: none;
   margin-bottom: 4px;
   max-width: 148px;
   padding: 3px 8px;
@@ -29,7 +30,8 @@ const CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tp-mk-label[hidden] { display: none; }
+.tp-mk[data-label='1'] .tp-mk-label,
+.tp-mk:hover .tp-mk-label { display: block; }
 .tp-mk-pin {
   width: 22px;
   height: 22px;
@@ -110,6 +112,144 @@ const CSS = `
   white-space: nowrap;
   border: 1px solid rgba(148, 163, 184, 0.45);
 }
+.tp-pop {
+  min-width: 192px;
+  max-width: 250px;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #334155;
+}
+.tp-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.tp-pop-title {
+  min-width: 0;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tp-pop-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 600;
+}
+.tp-pop-meta {
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 11px;
+}
+.tp-pop-link {
+  color: #0284c7;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tp-pop-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.tp-pop-row-label {
+  color: #64748b;
+  font-size: 11px;
+}
+.tp-pop-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+}
+.tp-pop-btn {
+  padding: 3px 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #fff;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tp-pop-btn:hover {
+  border-color: #bae6fd;
+  background: #f8fafc;
+  color: #0369a1;
+}
+.tp-pop-btn-primary {
+  border-color: #0284c7;
+  background: #0284c7;
+  color: #fff;
+}
+.tp-pop-btn-primary:hover {
+  border-color: #0369a1;
+  background: #0369a1;
+  color: #fff;
+}
+.tp-pop-btn-danger {
+  margin-left: auto;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+.tp-pop-btn-danger:hover {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.tp-pop-mode-list {
+  display: grid;
+  gap: 4px;
+}
+.tp-pop-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tp-pop-mode:hover {
+  border-color: #bae6fd;
+  background: #f8fafc;
+}
+.tp-pop-mode.is-active {
+  border-color: #7dd3fc;
+  background: #f0f9ff;
+  color: #0c4a6e;
+  font-weight: 600;
+}
+.tp-pop-mode-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tp-pop-mode-label { flex: 1; }
+.tp-pop-mode-stats {
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+.tp-pop-mode-detail {
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 10px;
+  line-height: 1.35;
+}
 `
 
 export function injectMapMarkerStyles(): void {
@@ -135,14 +275,16 @@ export type SpotPinState = {
   focused?: boolean
   ghost?: boolean
   pool?: boolean
+  /** Show the name label without hover/focus. Hidden labels still reveal on hover. */
+  showLabel?: boolean
 }
 
 export function spotMarkerHtml(state: SpotPinState): string {
   const labelHtml = state.label
     ? `<div class="tp-mk-label">${escapeHtml(state.label)}</div>`
-    : '<div class="tp-mk-label" hidden></div>'
+    : ''
   return (
-    `<div class="tp-mk" data-focused="${state.focused ? 1 : 0}" data-ghost="${state.ghost ? 1 : 0}" data-pool="${state.pool ? 1 : 0}">` +
+    `<div class="tp-mk" data-focused="${state.focused ? 1 : 0}" data-ghost="${state.ghost ? 1 : 0}" data-pool="${state.pool ? 1 : 0}" data-label="${state.showLabel ? 1 : 0}">` +
     labelHtml +
     `<div class="tp-mk-pin" style="background:${state.fill}">${escapeHtml(state.glyph)}</div>` +
     '<div class="tp-mk-stem"></div>' +
@@ -159,17 +301,16 @@ export function cityMarkerHtml(name: string): string {
   )
 }
 
-/** White chip style for AMap.Text (route distance labels). */
-export function routeLabelTextStyle(borderColor: string): Record<string, string> {
+/** Quiet chip style for AMap.Text route distance labels. */
+export function routeLabelTextStyle(): Record<string, string> {
   return {
-    'background-color': '#ffffff',
-    'border-radius': '6px',
-    padding: '2px 8px',
-    'font-size': '10px',
-    'font-weight': '600',
-    border: `1px solid ${borderColor}`,
-    color: borderColor,
-    'box-shadow': '0 1px 3px rgba(15,23,42,0.08)',
+    'background-color': 'rgba(255,255,255,0.86)',
+    'border-radius': '999px',
+    padding: '1px 6px',
+    'font-size': '9px',
+    'font-weight': '500',
+    color: '#475569',
+    'box-shadow': '0 1px 2px rgba(15,23,42,0.06)',
     'white-space': 'nowrap',
   }
 }
