@@ -8,6 +8,7 @@ declare namespace AMap {
     panTo(position: [number, number] | LngLat): void
     getZoom(): number
     setZoom(zoom: number): void
+    lngLatToContainer(lnglat: LngLat): Pixel
     resize(): void
     destroy(): void
     getContainer(): HTMLElement
@@ -31,6 +32,8 @@ declare namespace AMap {
   }
 
   class Pixel {
+    x: number
+    y: number
     constructor(x: number, y: number)
   }
 
@@ -52,6 +55,7 @@ declare namespace AMap {
     label?: { content: string; direction?: 'top' | 'bottom' | 'left' | 'right' }
     zIndex?: number
     offset?: Pixel
+    draggable?: boolean
   }
 
   interface IconOptions {

@@ -751,6 +751,7 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
         dataSource: 'user',
         aiDirty: true,
         startEditOpen: false,
+        mapPickMode: null,
       })
 
       // Generating the day list from the chosen count/dates is part of starting
@@ -824,6 +825,7 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
         dataSource: 'user',
         aiDirty: true,
         startEditOpen: false,
+        mapPickMode: null,
       }))
 
       get().syncDaysToTiming()
@@ -864,6 +866,7 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
         aiDirty: true,
         autoSeedPending: null,
         startEditOpen: false,
+        mapPickMode: null,
         dayPlanOpen: false,
         dayPlanEditDayId: null,
         spotDetailSpot: null,
@@ -897,6 +900,7 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
         mapFocusDayId: null,
         mapFocusSpotId: null,
         startEditOpen: false,
+        mapPickMode: null,
         dayPlanOpen: false,
         dayPlanEditDayId: null,
       } as Partial<TripCoreState>)
@@ -923,6 +927,7 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
         mapFocusDayId: null,
         mapFocusSpotId: null,
         startEditOpen: false,
+        mapPickMode: null,
         dayPlanOpen: false,
         dayPlanEditDayId: null,
         spotDetailSpot: null,

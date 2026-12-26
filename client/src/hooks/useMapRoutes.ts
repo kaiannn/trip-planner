@@ -34,6 +34,9 @@ export interface MapRouteRefs {
 export interface MapRouteCallbacks {
   setSegmentMode: (dayId: string, fromId: string, toId: string, mode: TransportMode) => void
   setSpotDetail: (spot: Spot | null) => void
+  assignSpotToDay: (spotId: string, dayId: string) => void
+  moveSpot: (spotId: string, lat: number, lng: number) => void
+  removeSpot: (spotId: string) => boolean
   setLegend: (items: { key: string; color: string; label: string; dashed?: boolean }[]) => void
 }
 
@@ -45,7 +48,7 @@ export function useMapRoutes(
   refs: MapRouteRefs,
   callbacks: MapRouteCallbacks,
 ) {
-  const { setSegmentMode, setSpotDetail, setLegend } = callbacks
+  const { setSegmentMode, setSpotDetail, assignSpotToDay, moveSpot, removeSpot, setLegend } = callbacks
   const {
     routePolylinesRef, distanceLabelsRef, cityMarkersRef, spotMarkersRef,
     infoWindowRef, drawSeqRef, hasInitialFitRef,
@@ -316,6 +319,7 @@ export function useMapRoutes(
           }),
           offset: new AMap.Pixel(0, 0),
           zIndex: isFocused ? 200 : isAltGhost || isPool ? 50 : 100,
+          draggable: true,
         })
         marker.on('click', () => {
           const content = document.createElement('div'); content.className = 'amap-info-content'
@@ -326,10 +330,55 @@ export function useMapRoutes(
           if (spot.innerTransport) { const t = document.createElement('div'); t.style.fontSize = '11px'; t.style.color = '#475569'; t.textContent = `交通:${spot.innerTransport}`; content.appendChild(t) }
           if (spot.kind === 'sight' && spot.guideUrl) { const a = document.createElement('a'); a.href = spot.guideUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '攻略链接'; a.style.color = '#0d9488'; a.style.textDecoration = 'underline'; const wrap = document.createElement('div'); wrap.style.marginTop = '4px'; wrap.style.fontSize = '11px'; wrap.appendChild(a); content.appendChild(wrap) }
           if (spot.kind === 'restaurant' && spot.link) { const a = document.createElement('a'); a.href = spot.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '查看链接'; a.style.color = '#0d9488'; a.style.textDecoration = 'underline'; const wrap = document.createElement('div'); wrap.style.marginTop = '4px'; wrap.style.fontSize = '11px'; wrap.appendChild(a); content.appendChild(wrap) }
+          const sortedDays = dailyPlans.slice().sort((a, b) => a.dayIndex - b.dayIndex)
+          const assignedDays = sortedDays.filter((day) => resolveDaySpotOrder(day).includes(spot.id))
+          const membership = document.createElement('div')
+          membership.style.cssText = 'margin-top:4px;font-size:11px;color:#64748b'
+          membership.textContent = assignedDays.length
+            ? `所属：${assignedDays.map((day) => `第${day.dayIndex}天`).join('、')}`
+            : '所属：未安排'
+          content.appendChild(membership)
+          if (dailyPlans.length) {
+            const assignRow = document.createElement('div')
+            assignRow.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:6px'
+            const assignLabel = document.createElement('span')
+            assignLabel.style.cssText = 'font-size:11px;color:#64748b'
+            assignLabel.textContent = '加入：'
+            assignRow.appendChild(assignLabel)
+            const assignedDayIds = new Set(assignedDays.map((day) => day.id))
+            sortedDays.forEach((day) => {
+              if (assignedDayIds.has(day.id)) return
+              const dayBtn = document.createElement('button')
+              dayBtn.type = 'button'
+              dayBtn.textContent = `D${day.dayIndex}`
+              dayBtn.title = `加入第 ${day.dayIndex} 天`
+              dayBtn.style.cssText = 'padding:2px 6px;border-radius:4px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:11px;cursor:pointer'
+              dayBtn.addEventListener('click', () => {
+                assignSpotToDay(spot.id, day.id)
+                infoWindowRef.current?.close()
+              })
+              assignRow.appendChild(dayBtn)
+            })
+            if (assignRow.children.length > 1) content.appendChild(assignRow)
+          }
           const actionRow = document.createElement('div'); actionRow.style.cssText = 'display:flex;gap:6px;margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0'
           const editBtn = document.createElement('button'); editBtn.type = 'button'; editBtn.textContent = '编辑'; editBtn.style.cssText = 'padding:3px 10px;border-radius:6px;border:1px solid #14b8a6;background:#14b8a6;color:#fff;font-size:11px;font-weight:600;cursor:pointer;'
-          editBtn.addEventListener('click', () => { setSpotDetail(spot) }); actionRow.appendChild(editBtn); content.appendChild(actionRow)
+          editBtn.addEventListener('click', () => { setSpotDetail(spot) }); actionRow.appendChild(editBtn)
+          const removeBtn = document.createElement('button')
+          removeBtn.type = 'button'
+          removeBtn.textContent = '删除'
+          removeBtn.title = '从行程中删除该景点'
+          removeBtn.style.cssText = 'margin-left:auto;padding:3px 10px;border-radius:6px;border:1px solid #fecaca;background:#fff;color:#b91c1c;font-size:11px;font-weight:600;cursor:pointer'
+          removeBtn.addEventListener('click', () => {
+            if (removeSpot(spot.id)) infoWindowRef.current?.close()
+          })
+          actionRow.appendChild(removeBtn); content.appendChild(actionRow)
           infoWindowRef.current?.setContent(content); infoWindowRef.current?.open(map, marker.getPosition())
+        })
+        marker.on('dragend', () => {
+          infoWindowRef.current?.close()
+          const pos = marker.getPosition()
+          moveSpot(spot.id, pos.getLat(), pos.getLng())
         })
         spotMarkersRef.current.push(marker)
       })
@@ -339,7 +388,7 @@ export function useMapRoutes(
         if (overlays.length) { map.setFitView(overlays); hasInitialFitRef.current = true }
       }
     },
-    [cities, spots, dailyPlans, mapFocusSpotId, setSegmentMode, setSpotDetail, setLegend, routePolylinesRef, distanceLabelsRef, cityMarkersRef, spotMarkersRef, infoWindowRef, drawSeqRef, hasInitialFitRef, closeSegmentPopup],
+    [cities, spots, dailyPlans, mapFocusSpotId, setSegmentMode, setSpotDetail, assignSpotToDay, moveSpot, removeSpot, setLegend, routePolylinesRef, distanceLabelsRef, cityMarkersRef, spotMarkersRef, infoWindowRef, drawSeqRef, hasInitialFitRef, closeSegmentPopup],
   )
 
   return { drawRoutes }

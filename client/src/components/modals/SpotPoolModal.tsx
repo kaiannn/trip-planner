@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTripStore } from '../../store'
 import { useSortedCities } from '../../hooks/useTripData'
 import { Btn, Field } from '../ui'
 import { SpotImage } from '../SpotImage'
 import { PlaceAutoComplete } from '../PlaceAutoComplete'
-import type { Spot } from '../../types'
+import type { Spot, SpotKind } from '../../types'
 import { Modal } from '../layout/Modal'
+import { SPOT_KIND_LABEL } from '../../lib/spotKind'
 
 export function SpotPoolModal() {
   const open = useTripStore((s) => s.spotPoolOpen)
   const setSpotPoolOpen = useTripStore((s) => s.setSpotPoolOpen)
+  const mapPickMode = useTripStore((s) => s.mapPickMode)
+  const setMapPickMode = useTripStore((s) => s.setMapPickMode)
   const cities = useTripStore((s) => s.cities)
   const spots = useTripStore((s) => s.spots)
   const poolCityFilter = useTripStore((s) => s.poolCityFilter)
@@ -35,6 +38,7 @@ export function SpotPoolModal() {
 
   const [spotCityId, setSpotCityId] = useState('')
   const [spotName, setSpotName] = useState('')
+  const [newSpotKind, setNewSpotKind] = useState<SpotKind>('sight')
   const [spotLat, setSpotLat] = useState('')
   const [spotLng, setSpotLng] = useState('')
   const [guideUrl, setGuideUrl] = useState('')
@@ -42,10 +46,16 @@ export function SpotPoolModal() {
   const [transport, setTransport] = useState('')
   const [imageUrl, setImageUrl] = useState('')
   const [description, setDescription] = useState('')
+  const [price, setPrice] = useState('')
+  const [link, setLink] = useState('')
   const [videoUrl, setVideoUrl] = useState('')
   const [xhs, setXhs] = useState('')
 
   const [appliedCoordsKey, setAppliedCoordsKey] = useState<object | null>(null)
+  const [manualOpen, setManualOpen] = useState(false)
+  const appliedSuggestionRef = useRef<string | null>(null)
+  const wasOpenRef = useRef(false)
+  const visible = open && !mapPickMode
 
   useEffect(() => {
     if (open && sortedCities.length && !amapCityName) {
@@ -59,29 +69,74 @@ export function SpotPoolModal() {
     }
   }, [sortedCities, spotCityId])
 
+  // A picked map point is a reason to open the manual form; defer opening
+  // until the modal is actually visible (not hidden by map pick mode).
   useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSpotPoolOpen(false)
+    if (!open) {
+      setManualOpen(false)
+      return
     }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, setSpotPoolOpen])
+    if (pendingMapCoords) setManualOpen(true)
+  }, [open, pendingMapCoords])
 
-  const coordsObj = pendingMapCoords
-  if (coordsObj && open && coordsObj !== appliedCoordsKey) {
-    setAppliedCoordsKey(coordsObj)
-    setSpotLat(coordsObj.lat.toFixed(6))
-    setSpotLng(coordsObj.lng.toFixed(6))
-    // If reverse geocoding produced a name suggestion and the name field
-    // is still empty, use it as a helpful seed (user can overwrite).
+  // Closing the modal abandons the map point and the manual form draft. A
+  // pick-mode hide is not a close: SpotPoolOpen stays true while the map is
+  // being used, so the cart stays intact through the pick.
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true
+      return
+    }
+    if (!wasOpenRef.current) return
+    wasOpenRef.current = false
+    setManualOpen(false)
+    setSpotName('')
+    setNewSpotKind('sight')
+    setNewSpotKind('sight')
+    setSpotLat('')
+    setSpotLng('')
+    setGuideUrl('')
+    setTimeText('')
+    setTransport('')
+    setImageUrl('')
+    setDescription('')
+    setPrice('')
+    setLink('')
+    setPrice('')
+    setLink('')
+    setVideoUrl('')
+    setXhs('')
+    setAppliedCoordsKey(null)
+    appliedSuggestionRef.current = null
+    setPendingMapCoords(null)
+  }, [open, setPendingMapCoords])
+
+  useEffect(() => {
+    if (!visible || !pendingMapCoords || pendingMapCoords === appliedCoordsKey) return
+    setAppliedCoordsKey(pendingMapCoords)
+    setSpotLat(pendingMapCoords.lat.toFixed(6))
+    setSpotLng(pendingMapCoords.lng.toFixed(6))
+  }, [visible, pendingMapCoords, appliedCoordsKey])
+
+  const suggestionKey = `${pendingMapSuggestedName ?? ''}|${pendingMapSuggestedAddress ?? ''}`
+  useEffect(() => {
+    if (!visible || !suggestionKey.trim()) return
+    if (appliedSuggestionRef.current === suggestionKey) return
+    appliedSuggestionRef.current = suggestionKey
     if (pendingMapSuggestedName && !spotName.trim()) {
       setSpotName(pendingMapSuggestedName)
     }
     if (pendingMapSuggestedAddress && !description.trim()) {
       setDescription(pendingMapSuggestedAddress)
     }
-  }
+  }, [
+    visible,
+    suggestionKey,
+    pendingMapSuggestedName,
+    pendingMapSuggestedAddress,
+    spotName,
+    description,
+  ])
 
   const filtered = useMemo(() => {
     if (!poolCityFilter) return spots
@@ -112,25 +167,42 @@ export function SpotPoolModal() {
     const xhsUrls = xhs.trim()
       ? xhs.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean)
       : undefined
-    const ok = addSpot({
-      kind: 'sight',
+    const common = {
       cityId: spotCityId,
       name: spotName.trim(),
       location: { lat, lng },
-      guideUrl: guideUrl.trim() || undefined,
-      visitTimeText: timeText.trim() || undefined,
       innerTransport: transport.trim() || undefined,
       imageUrl: imageUrl.trim() || undefined,
       description: description.trim() || undefined,
-      videoUrl: videoUrl.trim() || undefined,
-      xiaohongshuUrls: xhsUrls,
-    } as Omit<Spot, 'id'>)
+    }
+    const payload =
+      newSpotKind === 'sight'
+        ? {
+            ...common,
+            kind: 'sight' as const,
+            guideUrl: guideUrl.trim() || undefined,
+            visitTimeText: timeText.trim() || undefined,
+            videoUrl: videoUrl.trim() || undefined,
+            xiaohongshuUrls: xhsUrls,
+          }
+        : newSpotKind === 'hotel'
+          ? {
+              ...common,
+              kind: 'hotel' as const,
+              price: price.trim() || undefined,
+            }
+          : {
+              ...common,
+              kind: 'restaurant' as const,
+              link: link.trim() || undefined,
+            }
+    const ok = addSpot(payload as Omit<Spot, 'id'>)
     if (ok) resetForm()
   }
 
   return (
     <Modal
-      open={open}
+      open={visible}
       onClose={() => setSpotPoolOpen(false)}
       label="景点池"
       panelClassName="max-w-4xl"
@@ -143,7 +215,11 @@ export function SpotPoolModal() {
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {/* ── 手动添加景点 ── */}
-          <details className="mb-4 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
+          <details
+            className="mb-4 rounded-xl border border-slate-100 bg-slate-50/50 p-3"
+            open={manualOpen}
+            onToggle={(e) => setManualOpen(e.currentTarget.open)}
+          >
             <summary className="cursor-pointer font-medium text-slate-800">手动添加景点</summary>
 
             <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -155,6 +231,19 @@ export function SpotPoolModal() {
                 >
                   {sortedCities.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="类型">
+                <select
+                  className={inputCls}
+                  value={newSpotKind}
+                  onChange={(e) => setNewSpotKind(e.target.value as SpotKind)}
+                >
+                  {(['sight', 'hotel', 'restaurant'] as SpotKind[]).map((kind) => (
+                    <option key={kind} value={kind}>
+                      {SPOT_KIND_LABEL[kind]}
+                    </option>
                   ))}
                 </select>
               </Field>
@@ -172,10 +261,10 @@ export function SpotPoolModal() {
                       setDescription(v.address)
                     }
                   }}
-                  placeholder="输入景点名即可联想，或手动输入后在地图右键取坐标"
+                  placeholder="输入景点名即可联想，或点「地图选点」"
                 />
               </Field>
-              <div className="flex items-center gap-2 self-end pb-0.5">
+              <div className="flex flex-wrap items-center gap-2 self-end pb-0.5">
                 {hasCoords ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-1 text-[11px] font-medium text-teal-700">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3">
@@ -188,9 +277,19 @@ export function SpotPoolModal() {
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3">
                       <path fillRule="evenodd" d="m7.539 14.841.003.003.002.002a.755.755 0 0 0 .912 0l.002-.002.003-.003.012-.009a5.57 5.57 0 0 0 .19-.153 15.588 15.588 0 0 0 2.046-2.082c1.101-1.362 2.291-3.342 2.291-5.597A5 5 0 0 0 3 7c0 2.255 1.19 4.235 2.291 5.597a15.591 15.591 0 0 0 2.236 2.235l.012.01ZM8 8.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z" clipRule="evenodd" />
                     </svg>
-                    搜索景点或在地图右键取坐标
+                    搜索景点，或点「地图选点」
                   </span>
                 )}
+                <Btn
+                  variant="secondary"
+                  className="!px-2 !py-1 !text-[11px]"
+                  onClick={() => {
+                    setPendingMapCoords(null)
+                    setMapPickMode('new-form')
+                  }}
+                >
+                  在地图上选点
+                </Btn>
               </div>
             </div>
 
@@ -211,18 +310,32 @@ export function SpotPoolModal() {
                 <Field label="图片链接">
                   <input className={inputCls} placeholder="https://..." value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} />
                 </Field>
-                <Field label="攻略链接">
-                  <input className={inputCls} placeholder="https://..." value={guideUrl} onChange={(e) => setGuideUrl(e.target.value)} />
-                </Field>
-                <Field label="视频链接">
-                  <input className={inputCls} placeholder="B站/YouTube 链接" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} />
-                </Field>
-                <Field label="小红书（逗号分隔）">
-                  <input className={inputCls} placeholder="多个链接用逗号隔开" value={xhs} onChange={(e) => setXhs(e.target.value)} />
-                </Field>
-                <Field label="建议游玩时长">
-                  <input className={inputCls} placeholder="例：2-3小时" value={timeText} onChange={(e) => setTimeText(e.target.value)} />
-                </Field>
+                {newSpotKind === 'sight' && (
+                  <>
+                    <Field label="攻略链接">
+                      <input className={inputCls} placeholder="https://..." value={guideUrl} onChange={(e) => setGuideUrl(e.target.value)} />
+                    </Field>
+                    <Field label="视频链接">
+                      <input className={inputCls} placeholder="B站/YouTube 链接" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} />
+                    </Field>
+                    <Field label="小红书（逗号分隔）">
+                      <input className={inputCls} placeholder="多个链接用逗号隔开" value={xhs} onChange={(e) => setXhs(e.target.value)} />
+                    </Field>
+                    <Field label="建议游玩时长">
+                      <input className={inputCls} placeholder="例：2-3小时" value={timeText} onChange={(e) => setTimeText(e.target.value)} />
+                    </Field>
+                  </>
+                )}
+                {newSpotKind === 'hotel' && (
+                  <Field label="价格">
+                    <input className={inputCls} placeholder="例：¥500/晚" value={price} onChange={(e) => setPrice(e.target.value)} />
+                  </Field>
+                )}
+                {newSpotKind === 'restaurant' && (
+                  <Field label="链接">
+                    <input className={inputCls} placeholder="https://..." value={link} onChange={(e) => setLink(e.target.value)} />
+                  </Field>
+                )}
                 <Field label="交通方式">
                   <input className={inputCls} placeholder="例：地铁1号线西湖站" value={transport} onChange={(e) => setTransport(e.target.value)} />
                 </Field>

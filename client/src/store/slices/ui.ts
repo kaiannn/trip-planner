@@ -1,6 +1,9 @@
 import type { Spot } from '../../types'
 import type { SetFn } from '../types'
 
+/** Map click-to-pick mode, used while a spot form temporarily yields the map. */
+export type MapPickMode = 'new-form' | 'new-map' | 'edit'
+
 export interface UiState {
   spotPoolOpen: boolean
   dayPlanOpen: boolean
@@ -8,6 +11,8 @@ export interface UiState {
   tripWizardOpen: boolean
   /** Full-page start form shown over the map to edit trip meta. */
   startEditOpen: boolean
+  /** While active, clicking the map picks a location for the spot form. */
+  mapPickMode: MapPickMode | null
   spotDetailSpot: Spot | null
   poolCityFilter: string
   pendingMapCoords: { lat: number; lng: number } | null
@@ -24,6 +29,7 @@ export interface UiActions {
   openDayPlanFor: (dayId: string) => void
   setTripWizardOpen: (v: boolean) => void
   setStartEditOpen: (v: boolean) => void
+  setMapPickMode: (mode: MapPickMode | null) => void
   setSpotDetail: (s: Spot | null) => void
   setPoolCityFilter: (v: string) => void
   setPendingMapCoords: (c: { lat: number; lng: number } | null) => void
@@ -40,6 +46,7 @@ export const initialUiState: UiState = {
   dayPlanEditDayId: null,
   tripWizardOpen: false,
   startEditOpen: false,
+  mapPickMode: null,
   spotDetailSpot: null,
   poolCityFilter: '',
   pendingMapCoords: null,
@@ -59,6 +66,7 @@ export function createUiActions(set: SetFn): UiActions {
       set({ dayPlanOpen: true, dayPlanEditDayId: dayId }),
     setTripWizardOpen: (v) => set({ tripWizardOpen: v }),
     setStartEditOpen: (v) => set({ startEditOpen: v }),
+    setMapPickMode: (mode) => set({ mapPickMode: mode }),
     setSpotDetail: (spot) => set({ spotDetailSpot: spot }),
     setPoolCityFilter: (v) => set({ poolCityFilter: v }),
     setPendingMapCoords: (c) =>

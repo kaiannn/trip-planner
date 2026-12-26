@@ -6,7 +6,10 @@ import type { City } from '../types'
 import { useAmapScript } from './map/useAmapScript'
 import { MapLegend } from './map/MapLegend'
 import { MapErrorOverlay } from './map/MapErrorOverlay'
+import { MapTools } from './map/MapTools'
 import { useMapRoutes } from '../hooks/useMapRoutes'
+import type { PlaceAutoCompleteValue } from './PlaceAutoComplete'
+import { injectMapMarkerStyles, spotMarkerHtml } from '../lib/mapMarker'
 
 export function MapPanel({
   sidebar,
@@ -22,12 +25,20 @@ export function MapPanel({
   const routePolylinesRef = useRef<AMap.Polyline[]>([])
   const distanceLabelsRef = useRef<AMap.Text[]>([])
   const infoWindowRef = useRef<AMap.InfoWindow | null>(null)
+  const pendingMarkerRef = useRef<AMap.Marker | null>(null)
+  const mapMenuRef = useRef<HTMLDivElement>(null)
   const drawSeqRef = useRef(0)
   const hasInitialFitRef = useRef(false)
 
   const [legend, setLegend] = useState<
     { key: string; color: string; label: string; dashed?: boolean }[]
   >([])
+  const [mapMenu, setMapMenu] = useState<{
+    x: number
+    y: number
+    lat: number
+    lng: number
+  } | null>(null)
 
   const cities = useTripStore((s) => s.cities)
   const spots = useTripStore((s) => s.spots)
@@ -39,6 +50,11 @@ export function MapPanel({
   const setSegmentMode = useTripStore((s) => s.setSegmentMode)
   const updateCityLocation = useTripStore((s) => s.updateCityLocation)
   const setPendingMapCoords = useTripStore((s) => s.setPendingMapCoords)
+  const setPendingMapSuggestion = useTripStore((s) => s.setPendingMapSuggestion)
+  const pendingMapCoords = useTripStore((s) => s.pendingMapCoords)
+  const mapPickMode = useTripStore((s) => s.mapPickMode)
+  const setMapPickMode = useTripStore((s) => s.setMapPickMode)
+  const setSpotPoolOpen = useTripStore((s) => s.setSpotPoolOpen)
   const setSpotDetail = useTripStore((s) => s.setSpotDetail)
   const pushLog = useTripStore((s) => s.pushLog)
 
@@ -46,6 +62,32 @@ export function MapPanel({
     (msg: string) => { pushLog(msg, 'error') },
     [pushLog],
   )
+
+  const handleAssignSpotToDay = useCallback((spotId: string, dayId: string) => {
+    const state = useTripStore.getState()
+    const day = state.dailyPlans.find((d) => d.id === dayId)
+    state.assignSpotToActivePath(spotId, dayId)
+    if (day) state.pushLog(`已将景点加入第 ${day.dayIndex} 天。`)
+  }, [])
+
+  const handleMoveSpot = useCallback((spotId: string, lat: number, lng: number) => {
+    const state = useTripStore.getState()
+    const spot = state.spots.find((s) => s.id === spotId)
+    state.updateSpot(spotId, { location: { lat, lng } })
+    state.pushLog(
+      `已移动「${spot?.name ?? '景点'}」到 ${lat.toFixed(4)}, ${lng.toFixed(4)}。`,
+    )
+  }, [])
+
+  const handleRemoveSpot = useCallback((spotId: string) => {
+    const state = useTripStore.getState()
+    const spot = state.spots.find((s) => s.id === spotId)
+    if (!spot) return false
+    if (!window.confirm(`确定从行程中删除景点「${spot.name}」？`)) return false
+    state.removeSpot(spotId)
+    state.pushLog(`已删除景点：${spot.name}`)
+    return true
+  }, [])
 
   const { scriptReady, mapLoadError } = useAmapScript(reportMapError)
 
@@ -62,6 +104,9 @@ export function MapPanel({
   const { drawRoutes } = useMapRoutes(cities, spots, dailyPlans, mapFocusSpotId, routeRefs, {
     setSegmentMode,
     setSpotDetail,
+    assignSpotToDay: handleAssignSpotToDay,
+    moveSpot: handleMoveSpot,
+    removeSpot: handleRemoveSpot,
     setLegend,
   })
 
@@ -83,23 +128,54 @@ export function MapPanel({
     infoWindowRef.current = new window.AMap.InfoWindow({ offset: new window.AMap.Pixel(0, -30) })
     window.AMap.plugin(['AMap.Geocoder', 'AMap.Driving', 'AMap.Walking', 'AMap.Transfer', 'AMap.Riding', 'AMap.AutoComplete', 'AMap.PlaceSearch', 'AMap.Weather'], () => {})
 
-    map.on('rightclick', (e: AMap.MapEvent) => {
-      const lat = e.lnglat.getLat(); const lng = e.lnglat.getLng()
-      setPendingMapCoords({ lat, lng })
-      pushLog(`已记录经纬度(可填入表单):${lat.toFixed(4)}, ${lng.toFixed(4)}`)
+    const reverseGeocodePoint = (lat: number, lng: number) => {
       const AMapNs = window.AMap
       if (AMapNs?.Geocoder) {
         try {
           const g = new AMapNs.Geocoder({ radius: 200, extensions: 'all' })
           g.getAddress([lng, lat], (status, result) => {
             if (status !== 'complete' || result.info !== 'OK' || !result.regeocode) return
+            const current = useTripStore.getState().pendingMapCoords
+            if (!current || current.lat !== lat || current.lng !== lng) return
             const re = result.regeocode
             const suggestedName = re.pois?.[0]?.name || re.addressComponent?.building?.name || re.addressComponent?.neighborhood?.name || null
             const address = re.formatted_address || null
-            if (suggestedName || address) { useTripStore.getState().setPendingMapSuggestion(suggestedName, address); pushLog(`反向地理:${suggestedName ?? '(无名)'}${address ? ` · ${address}` : ''}`) }
+            if (suggestedName || address) {
+              useTripStore.getState().setPendingMapSuggestion(suggestedName, address)
+            }
           })
         } catch { /* ignore */ }
       }
+    }
+
+    const pickMapPoint = (lat: number, lng: number) => {
+      setPendingMapCoords({ lat, lng })
+      reverseGeocodePoint(lat, lng)
+    }
+
+    map.on('click', (e: AMap.MapEvent) => {
+      const lat = e.lnglat.getLat(); const lng = e.lnglat.getLng()
+      setMapMenu(null)
+      const state = useTripStore.getState()
+      const mode = state.mapPickMode
+      if (!mode) return
+      pickMapPoint(lat, lng)
+      state.setMapPickMode(null)
+      if (mode === 'new-map') state.setSpotPoolOpen(true)
+    })
+
+    map.on('rightclick', (e: AMap.MapEvent) => {
+      const state = useTripStore.getState()
+      if (state.mapPickMode) return
+      const lat = e.lnglat.getLat(); const lng = e.lnglat.getLng()
+      pickMapPoint(lat, lng)
+      let x = 0; let y = 0
+      try {
+        const pixel = map.lngLatToContainer(e.lnglat)
+        const rect = containerRef.current?.getBoundingClientRect()
+        if (rect) { x = rect.left + pixel.x; y = rect.top + pixel.y }
+      } catch { /* ignore */ }
+      setMapMenu({ x, y, lat, lng })
     })
 
     const doResize = () => { try { if (typeof map.resize === 'function') map.resize() } catch { /* ignore */ } }
@@ -109,6 +185,60 @@ export function MapPanel({
     if (el && ro) ro.observe(el)
     return () => { if (el && ro) ro.disconnect(); map.destroy(); mapRef.current = null }
   }, [scriptReady, pushLog, setPendingMapCoords, reportMapError])
+
+  useEffect(() => {
+    if (!mapMenu) return
+    const onDown = (e: MouseEvent) => {
+      if (mapMenuRef.current && !mapMenuRef.current.contains(e.target as Node)) {
+        setMapMenu(null)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMapMenu(null)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [mapMenu])
+
+  useEffect(() => {
+    if (!mapPickMode) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMapPickMode(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mapPickMode, setMapPickMode])
+
+  useEffect(() => {
+    if (pendingMarkerRef.current) {
+      pendingMarkerRef.current.setMap(null)
+      pendingMarkerRef.current = null
+    }
+    const map = mapRef.current
+    if (!map || !window.AMap || !pendingMapCoords) return
+    injectMapMarkerStyles()
+    const marker = new window.AMap.Marker({
+      position: [pendingMapCoords.lng, pendingMapCoords.lat],
+      title: '待添加地点',
+      content: spotMarkerHtml({
+        fill: '#0284c7',
+        glyph: '+',
+        label: '待添加',
+        focused: true,
+      }),
+      zIndex: 250,
+    })
+    marker.setMap(map)
+    pendingMarkerRef.current = marker
+    return () => {
+      marker.setMap(null)
+      if (pendingMarkerRef.current === marker) pendingMarkerRef.current = null
+    }
+  }, [pendingMapCoords, scriptReady])
 
   useEffect(() => {
     const map = mapRef.current
@@ -166,16 +296,111 @@ export function MapPanel({
 
   const showResetButton = !!(mapFocusSpotId || mapFocusDayId)
 
+  const handlePlacePick = useCallback(
+    (place: PlaceAutoCompleteValue) => {
+      if (typeof place.lat !== 'number' || typeof place.lng !== 'number') return
+      setMapMenu(null)
+      setPendingMapCoords({ lat: place.lat, lng: place.lng })
+      setPendingMapSuggestion(place.name, place.address ?? null)
+      setSpotPoolOpen(true)
+      const map = mapRef.current
+      if (map) {
+        try {
+          map.panTo([place.lng, place.lat])
+          map.setZoom(Math.max(map.getZoom(), 12))
+        } catch { /* ignore */ }
+      }
+    },
+    [setPendingMapCoords, setPendingMapSuggestion, setSpotPoolOpen],
+  )
+
+  const startPickFromMap = useCallback(() => {
+    setMapMenu(null)
+    setPendingMapCoords(null)
+    setMapPickMode('new-map')
+  }, [setMapPickMode, setPendingMapCoords])
+
+  const cancelPick = useCallback(() => {
+    setMapPickMode(null)
+  }, [setMapPickMode])
+
+  const openAddFromMenu = () => {
+    setMapMenu(null)
+    setSpotPoolOpen(true)
+  }
+
+  const copyMapCoords = () => {
+    if (!mapMenu) return
+    const text = `${mapMenu.lat}, ${mapMenu.lng}`
+    setMapMenu(null)
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).then(
+        () => pushLog(`已复制坐标：${text}`),
+        () => pushLog(`复制坐标失败，坐标为 ${text}`, 'warn'),
+      )
+    } else {
+      pushLog(`坐标为 ${text}`, 'warn')
+    }
+  }
+
+  const menuX = mapMenu ? Math.max(8, Math.min(mapMenu.x, window.innerWidth - 196)) : 0
+  const menuY = mapMenu ? Math.max(8, Math.min(mapMenu.y, window.innerHeight - 136)) : 0
+
   return (
     <MapContext.Provider value={api}>
       <div className={clsx('flex min-h-0 flex-1', className)}>
         {sidebar && <div className="w-[min(380px,38vw)] shrink-0">{sidebar}</div>}
         <div className="relative flex min-h-[320px] w-full flex-1 flex-col overflow-hidden bg-slate-100">
+          <MapTools
+            picking={mapPickMode !== null}
+            canPick={scriptReady && cities.length > 0}
+            onPlacePick={handlePlacePick}
+            onStartPick={startPickFromMap}
+            onCancelPick={cancelPick}
+          />
           <MapLegend items={legend} onResetView={showResetButton ? handleResetView : undefined} />
           <div className="relative flex min-h-0 flex-1 flex-col">
             {mapLoadError && <MapErrorOverlay error={mapLoadError} />}
-            <div ref={containerRef} className="min-h-0 w-full flex-1" />
+            <div
+              ref={containerRef}
+              className={clsx('min-h-0 w-full flex-1', mapPickMode && 'cursor-crosshair')}
+              onContextMenu={(e) => e.preventDefault()}
+            />
           </div>
+          {mapMenu && (
+            <div
+              ref={mapMenuRef}
+              className="fixed z-[1200] min-w-[184px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl ring-1 ring-slate-900/[0.04]"
+              style={{ left: menuX, top: menuY }}
+              role="menu"
+            >
+              <div className="border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-[11px] font-medium text-slate-500">
+                地图操作 · {mapMenu.lat.toFixed(4)}, {mapMenu.lng.toFixed(4)}
+              </div>
+              <ul className="py-1">
+                <li>
+                  <button
+                    type="button"
+                    onClick={openAddFromMenu}
+                    className="w-full px-3 py-1.5 text-left text-[12px] text-slate-700 transition hover:bg-slate-50"
+                    role="menuitem"
+                  >
+                    在此添加景点
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={copyMapCoords}
+                    className="w-full px-3 py-1.5 text-left text-[12px] text-slate-700 transition hover:bg-slate-50"
+                    role="menuitem"
+                  >
+                    复制坐标
+                  </button>
+                </li>
+              </ul>
+            </div>
+          )}
         </div>
       </div>
     </MapContext.Provider>

@@ -30,6 +30,8 @@ export function SpotDetailModal() {
   const updateSpot = useTripStore((s) => s.updateSpot)
   const pendingMapCoords = useTripStore((s) => s.pendingMapCoords)
   const setPendingMapCoords = useTripStore((s) => s.setPendingMapCoords)
+  const mapPickMode = useTripStore((s) => s.mapPickMode)
+  const setMapPickMode = useTripStore((s) => s.setMapPickMode)
   const pushLog = useTripStore((s) => s.pushLog)
 
   const sortedCities = useSortedCities(cities)
@@ -58,6 +60,24 @@ export function SpotDetailModal() {
     setDraft(spot ? (spot as DraftSpot) : null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spot?.id])
+
+  const wasEditPickingRef = useRef(false)
+  useEffect(() => {
+    if (mapPickMode === 'edit') {
+      wasEditPickingRef.current = true
+      return
+    }
+    if (!wasEditPickingRef.current) return
+    wasEditPickingRef.current = false
+    if (!pendingMapCoords) return
+    setDraft((d) =>
+      d ? ({ ...d, location: pendingMapCoords } as DraftSpot) : d,
+    )
+    setPendingMapCoords(null)
+    pushLog(
+      `已使用地图选点 (${pendingMapCoords.lat.toFixed(4)}, ${pendingMapCoords.lng.toFixed(4)})`,
+    )
+  }, [mapPickMode, pendingMapCoords, setPendingMapCoords, pushLog])
 
   if (!spot || !draft) return null
 
@@ -192,7 +212,7 @@ export function SpotDetailModal() {
 
   return (
     <Modal
-      open
+      open={!mapPickMode}
       onClose={() => setSpotDetail(null)}
       label={`编辑${SPOT_KIND_LABEL[kind]}`}
       panelClassName="max-w-2xl"
@@ -433,20 +453,28 @@ export function SpotDetailModal() {
                     {draft.location.lat.toFixed(5)}, {draft.location.lng.toFixed(5)}
                   </span>
                 </div>
-                {pendingMapCoords ? (
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {pendingMapCoords && (
+                    <Btn
+                      variant="primary"
+                      className="!py-1 !text-[11px]"
+                      onClick={handleApplyPendingCoords}
+                    >
+                      用地图选中的 ({pendingMapCoords.lat.toFixed(3)},{' '}
+                      {pendingMapCoords.lng.toFixed(3)})
+                    </Btn>
+                  )}
                   <Btn
-                    variant="primary"
+                    variant="secondary"
                     className="!py-1 !text-[11px]"
-                    onClick={handleApplyPendingCoords}
+                    onClick={() => {
+                      setPendingMapCoords(null)
+                      setMapPickMode('edit')
+                    }}
                   >
-                    用右键选中的 ({pendingMapCoords.lat.toFixed(3)},{' '}
-                    {pendingMapCoords.lng.toFixed(3)})
+                    在地图上选点
                   </Btn>
-                ) : (
-                  <span className="text-[11px] text-slate-400">
-                    地图上右键可重新取点
-                  </span>
-                )}
+                </div>
               </div>
             </div>
           </div>

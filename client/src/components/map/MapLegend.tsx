@@ -16,7 +16,7 @@ export function MapLegend({
   if (!items.length && !onResetView) return null
 
   return (
-    <div className="pointer-events-none absolute left-1/2 top-3 z-10 flex max-w-[min(70%,28rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5">
+    <div className="pointer-events-none absolute left-1/2 top-16 z-10 flex max-w-[min(70%,28rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5">
       {items.map((item) => (
         <div
           key={item.key}
