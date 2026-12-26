@@ -4,6 +4,7 @@ import {
   dateRangeDayCount,
   needsDaysHint,
   normalizeStartCities,
+  normalizeTripTiming,
   parseTripExpectation,
   requestedDayCount,
   validateStartTrip,
@@ -122,14 +123,14 @@ describe('requestedDayCount', () => {
     expect(dateRangeDayCount('', '2026-05-15')).toBeNull()
   })
 
-  it('prefers dates over the explicit day count', () => {
+  it('prefers the explicit day count over a date range', () => {
     expect(
       requestedDayCount({
         tripStart: '2026-05-15',
         tripEnd: '2026-05-17',
         taskDays: 8,
       }),
-    ).toBe(3)
+    ).toBe(8)
   })
 
   it('uses explicit days when dates are absent', () => {
@@ -138,9 +139,79 @@ describe('requestedDayCount', () => {
     ).toBe(4)
   })
 
-  it('falls back to a visible 3-day plan', () => {
+  it('uses the date range when no day count is given, then falls back to one day', () => {
+    expect(
+      requestedDayCount({
+        tripStart: '2026-05-15',
+        tripEnd: '2026-05-17',
+        taskDays: null,
+      }),
+    ).toBe(3)
     expect(
       requestedDayCount({ tripStart: '', tripEnd: '', taskDays: null }),
-    ).toBe(3)
+    ).toBe(1)
+  })
+})
+
+describe('normalizeTripTiming', () => {
+  it('generates the end date from the day count and start date', () => {
+    expect(
+      normalizeTripTiming({
+        tripStart: '2026-05-15',
+        tripEnd: '2026-05-17',
+        taskDays: 8,
+      }),
+    ).toEqual({
+      tripStart: '2026-05-15',
+      tripEnd: '2026-05-22',
+      taskDays: 8,
+    })
+  })
+
+  it('derives the count from the date range when days are absent', () => {
+    expect(
+      normalizeTripTiming({
+        tripStart: '2026-05-15',
+        tripEnd: '2026-05-17',
+        taskDays: null,
+      }),
+    ).toEqual({
+      tripStart: '2026-05-15',
+      tripEnd: '2026-05-17',
+      taskDays: 3,
+    })
+  })
+
+  it('back-calculates the start date when only an end date is given', () => {
+    expect(
+      normalizeTripTiming({
+        tripStart: '',
+        tripEnd: '2026-05-17',
+        taskDays: 3,
+      }),
+    ).toEqual({
+      tripStart: '2026-05-15',
+      tripEnd: '2026-05-17',
+      taskDays: 3,
+    })
+  })
+
+  it('keeps day count without inventing dates', () => {
+    expect(
+      normalizeTripTiming({ tripStart: '', tripEnd: '', taskDays: 4 }),
+    ).toEqual({ tripStart: '', tripEnd: '', taskDays: 4 })
+    expect(
+      normalizeTripTiming({ tripStart: '', tripEnd: '', taskDays: null }),
+    ).toEqual({ tripStart: '', tripEnd: '', taskDays: 1 })
+  })
+
+  it('rolls dates across month boundaries', () => {
+    expect(
+      normalizeTripTiming({
+        tripStart: '2026-05-30',
+        tripEnd: '',
+        taskDays: 3,
+      }).tripEnd,
+    ).toBe('2026-06-01')
   })
 })

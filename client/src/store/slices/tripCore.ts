@@ -17,9 +17,11 @@ import { allPlannedSpotIds } from '../../lib/resolveDayPath'
 import { packSpotsIntoDays, type PackableSpot } from '../../lib/dayPack'
 import { effectiveVisitMinutes } from '../../lib/visitTime'
 import type { TaskPace } from '../../lib/taskBrief'
+import { addDays } from '../../lib/date'
 import {
+  dateRangeDayCount,
+  normalizeTripTiming,
   normalizeStartCities,
-  requestedDayCount,
   validateStartTrip,
   type StartTripInput,
 } from '../../lib/startTrip'
@@ -85,6 +87,8 @@ export interface TripCoreActions {
   /** Append a spot onto the day's active path (default or selected branch). */
   assignSpotToActivePath: (spotId: string, dayId: string) => void
   ensureDaysForDateRange: () => number
+  /** Rebuild the day list to match the current trip duration/date inputs. */
+  syncDaysToTiming: () => void
   /** Greedy-pack unassigned pool spots into day spotOrders (no LLM). */
   packUnassignedSpots: () => { packed: number; leftover: number; daysTouched: number }
   confirmAutoSeed: () => void
@@ -151,11 +155,111 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
     if (get().dataSource === 'demo') set({ dataSource: 'user' })
   }
 
+  /**
+   * Make dailyPlans match the current timing inputs. With shrink=true the day
+   * list follows the requested count in both directions; with shrink=false it
+   * only grows (used by "ensure at least one day" paths).
+   */
+  const applyDaysSync = (shrink: boolean): number => {
+    markUserTrip()
+    const s = get()
+    const timing = normalizeTripTiming({
+      tripStart: s.tripStart,
+      tripEnd: s.tripEnd,
+      taskDays: s.taskDays,
+    })
+    const target = timing.taskDays
+    const sorted = s.dailyPlans.slice().sort((a, b) => a.dayIndex - b.dayIndex)
+    if (!shrink && sorted.length >= target) return sorted.length
+
+    const kept = shrink ? sorted.slice(0, Math.min(sorted.length, target)) : sorted
+    const removed = sorted.slice(kept.length)
+    const dateFor = (i: number) =>
+      timing.tripStart ? addDays(timing.tripStart, i) : undefined
+    const nextKept = kept.map((d, i) => ({
+      ...d,
+      dayIndex: i + 1,
+      date: dateFor(i),
+    }))
+    const cityId = nextKept[nextKept.length - 1]?.cityId ?? s.cities[0]?.id ?? ''
+    const newDays: DailyPlan[] = []
+    for (let i = nextKept.length; i < target; i++) {
+      newDays.push({
+        id: uid('day'),
+        dayIndex: i + 1,
+        date: dateFor(i),
+        cityId,
+        lodging: {},
+        spotOrder: [],
+      })
+    }
+
+    const nextPlans = [...nextKept, ...newDays]
+    set({
+      dailyPlans: nextPlans,
+      tripStart: timing.tripStart,
+      tripEnd: timing.tripEnd,
+      taskDays: timing.taskDays,
+    })
+    if (newDays.length) {
+      useLogStore.getState().pushLog(`已按行程天数生成 ${newDays.length} 天日程。`)
+    }
+    if (removed.length) {
+      useLogStore.getState().pushLog(
+        `已按行程天数移除 ${removed.length} 天日程；被移除天的景点回到景点池。`,
+        'warn',
+      )
+    }
+    if (newDays.length || removed.length) get().bumpMapRedraw()
+    return nextPlans.length
+  }
+
   return {
     markUserTrip,
 
     setTripField: (field, value) => {
       markUserTrip()
+      if (field === 'tripStart' || field === 'tripEnd') {
+        const s = get()
+        if (!value) {
+          // Dates are an optional pair; clearing either endpoint clears both.
+          set({ tripStart: '', tripEnd: '' })
+          applyDaysSync(true)
+          return
+        }
+        if (field === 'tripStart') {
+          const days =
+            s.taskDays ?? dateRangeDayCount(s.tripStart, s.tripEnd) ?? 1
+          const timing = normalizeTripTiming({
+            tripStart: value,
+            tripEnd: s.tripEnd,
+            taskDays: days,
+          })
+          set({
+            tripStart: timing.tripStart,
+            tripEnd: timing.tripEnd,
+            taskDays: timing.taskDays,
+          })
+          applyDaysSync(true)
+          return
+        }
+        if (s.tripStart && value < s.tripStart) return
+        const days = s.tripStart
+          ? (dateRangeDayCount(s.tripStart, value) ?? s.taskDays ?? 1)
+          : (s.taskDays ?? 1)
+        const timing = normalizeTripTiming({
+          tripStart: s.tripStart,
+          tripEnd: value,
+          taskDays: days,
+        })
+        set({
+          tripStart: timing.tripStart,
+          tripEnd: timing.tripEnd,
+          taskDays: timing.taskDays,
+        })
+        applyDaysSync(true)
+        return
+      }
       set({ [field]: value } as Partial<TripCoreState>)
     },
 
@@ -279,7 +383,22 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
 
     deleteDay: (dayId) => {
       markUserTrip()
-      set((s) => ({ dailyPlans: s.dailyPlans.filter((d) => d.id !== dayId) }))
+      const s = get()
+      if (!s.dailyPlans.some((d) => d.id === dayId)) return
+      if (s.dailyPlans.length <= 1) {
+        useLogStore.getState().pushLog('至少保留一天日程。', 'warn')
+        return
+      }
+      const remaining = s.dailyPlans
+        .filter((d) => d.id !== dayId)
+        .slice()
+        .sort((a, b) => a.dayIndex - b.dayIndex)
+      set({
+        dailyPlans: remaining,
+        taskDays: remaining.length,
+        ...(s.mapFocusDayId === dayId ? { mapFocusDayId: null } : {}),
+      })
+      applyDaysSync(true)
       get().scheduleAiRefresh()
     },
 
@@ -477,32 +596,10 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
       get().invalidateTrip()
     },
 
-    ensureDaysForDateRange: () => {
-      markUserTrip()
-      const s = get()
-      let daysCount = requestedDayCount({
-        tripStart: s.tripStart,
-        tripEnd: s.tripEnd,
-        taskDays: s.taskDays,
-      })
-      if (daysCount > 14) {
-        useLogStore.getState().pushLog(`行程跨度 ${daysCount} 天太长,自动只创建前 14 天。`, 'warn')
-        daysCount = 14
-      }
-      if (daysCount < 1) daysCount = 1
-      const existing = s.dailyPlans.length
-      if (existing >= daysCount) return existing
-      const cityId = s.cities[0]?.id ?? ''
-      const startDate = s.tripStart ? new Date(s.tripStart) : null
-      const newDays: DailyPlan[] = []
-      for (let i = existing; i < daysCount; i++) {
-        const dayDate = startDate ? new Date(startDate.getTime() + i * 86400000).toISOString().slice(0, 10) : undefined
-        newDays.push({ id: uid('day'), dayIndex: i + 1, date: dayDate, cityId, lodging: {}, spotOrder: [] })
-      }
-      set({ dailyPlans: [...s.dailyPlans, ...newDays] })
-      useLogStore.getState().pushLog(`已自动创建 ${newDays.length} 天空白行程,可以开始安排了。`)
-      get().bumpMapRedraw()
-      return s.dailyPlans.length + newDays.length
+    ensureDaysForDateRange: () => applyDaysSync(false),
+
+    syncDaysToTiming: () => {
+      applyDaysSync(true)
     },
 
     packUnassignedSpots: () => {
@@ -653,16 +750,17 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
         startEditOpen: false,
       })
 
-      // A fresh trip must not land on the map with zero days: DayTimeline
-      // returns null for 0 plans, which used to make "开始规划" a dead end.
-      get().ensureDaysForDateRange()
+      // Generating the day list from the chosen count/dates is part of starting
+      // a trip; a fresh trip must never land on the map with zero plans.
+      get().syncDaysToTiming()
 
       const names = cities.map((c) => c.name).join(' → ')
       const timeBits: string[] = []
-      if (input.tripStart && input.tripEnd) {
-        timeBits.push(`${input.tripStart} ~ ${input.tripEnd}`)
-      } else if (input.taskDays) {
-        timeBits.push(`约 ${input.taskDays} 天`)
+      const timed = get()
+      if (timed.tripStart && timed.tripEnd) {
+        timeBits.push(`${timed.tripStart} ~ ${timed.tripEnd}`)
+      } else if (timed.taskDays) {
+        timeBits.push(`约 ${timed.taskDays} 天`)
       }
       if (input.roughTime.trim()) timeBits.push(input.roughTime.trim())
       useLogStore.getState().pushLog(
@@ -725,9 +823,11 @@ export function createTripCoreActions(set: SetFn, get: GetFn): TripCoreActions {
         startEditOpen: false,
       }))
 
+      get().syncDaysToTiming()
+
       const names = nextCities.map((c) => c.name).join(' → ')
       useLogStore.getState().pushLog(
-        `已更新行程信息：${names}。景点与日程保留；未自动调用 AI。`,
+        `已更新行程信息：${names}。日程已按新的行程天数同步；未自动调用 AI。`,
       )
       if (removedCityIds.length) {
         useLogStore.getState().pushLog(

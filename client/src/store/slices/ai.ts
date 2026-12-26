@@ -137,7 +137,11 @@ export function createAiActions(set: SetFn, get: GetFn): AiActions {
           : [...st.taskInterests, interest],
         aiDirty: true,
       })),
-    setTaskDays: (days) => set({ taskDays: days, aiDirty: true }),
+    setTaskDays: (days) => {
+      set({ taskDays: days, aiDirty: true })
+      // Keep the generated day list in lockstep with the requested count.
+      get().syncDaysToTiming()
+    },
     resetAi: () => {
       const timer = get().aiRefreshTimer
       if (timer) clearTimeout(timer)

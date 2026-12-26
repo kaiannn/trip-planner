@@ -136,6 +136,8 @@ export function DayPlanPanel() {
           <Btn
             variant="ghost"
             className="!px-1.5 !py-0.5 !text-[11px] text-red-600 hover:bg-red-50"
+            disabled={dailyPlans.length <= 1}
+            title={dailyPlans.length <= 1 ? '至少保留一天日程' : '删除这一天'}
             onClick={() => {
               if (window.confirm(`确定删除第 ${day.dayIndex} 天吗?`)) {
                 deleteDay(day.id)

@@ -102,7 +102,6 @@ export function TaskBriefBar() {
   const needPace = missing.includes('pace')
   const needInterest = missing.includes('interest_focus')
   const needDest = missing.includes('destination')
-  const tripStartVal = doc.timing.startDate
   const showDetail = expanded ?? (needPace || needInterest)
 
   return (
@@ -138,15 +137,7 @@ export function TaskBriefBar() {
               key={d}
               type="button"
               className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800 hover:border-amber-400"
-              onClick={() => {
-                setTaskDays(d)
-                // If start is known and end is missing, extend range so days resolve from dates too.
-                if (tripStartVal && !tripEnd) {
-                  const end = new Date(tripStartVal)
-                  end.setDate(end.getDate() + d - 1)
-                  useTripStore.getState().setTripField('tripEnd', end.toISOString().slice(0, 10))
-                }
-              }}
+              onClick={() => setTaskDays(d)}
             >
               {d} 天
             </button>
@@ -224,16 +215,6 @@ export function TaskBriefBar() {
         </ChipRow>
       )}
 
-      {dailyPlans.length === 0 && !needDays && !tripStartVal && (
-        <p className="text-[10px] text-slate-400">
-          天数来自「天数」标签（开始页或此处填写）；设定起止日期后会以日期为准。
-        </p>
-      )}
-      {dailyPlans.length === 0 && !needDays && tripStartVal && (
-        <p className="text-[10px] text-slate-400">
-          天数来自日期范围；也可清除日期后用「天数」标签指定。
-        </p>
-      )}
     </div>
   )
 }

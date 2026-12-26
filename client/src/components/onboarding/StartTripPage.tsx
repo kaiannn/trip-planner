@@ -7,8 +7,10 @@ import {
   type TaskPace,
 } from '../../lib/taskBrief'
 import {
+  dateRangeDayCount,
   needsDaysHint,
   normalizeStartCities,
+  normalizeTripTiming,
   validateStartTrip,
   type StartTripCityInput,
 } from '../../lib/startTrip'
@@ -171,6 +173,79 @@ export function StartTripPage({ editMode = false }: { editMode?: boolean }) {
       ;[next[index], next[j]] = [next[j], next[index]]
       return next
     })
+  }
+
+  // Number of days drives the generated date list; dates can also drive the
+  // count when no explicit number is set. Keep the form fields in sync live.
+  const updateDays = (next: number | null) => {
+    setError(null)
+    setTaskDays(next)
+    if (next === null) return
+    const timing = normalizeTripTiming({
+      tripStart,
+      tripEnd,
+      taskDays: next,
+    })
+    setTripStart(timing.tripStart)
+    setTripEnd(timing.tripEnd)
+  }
+
+  const updateStartDate = (value: string) => {
+    setError(null)
+    if (!value) {
+      // Dates are an optional pair; clearing either endpoint clears the range.
+      setTripStart('')
+      setTripEnd('')
+      return
+    }
+    if (taskDays === null) {
+      setTripStart(value)
+      if (tripEnd && value > tripEnd) setTripEnd(value)
+      return
+    }
+    const timing = normalizeTripTiming({
+      tripStart: value,
+      tripEnd,
+      taskDays,
+    })
+    setTripStart(timing.tripStart)
+    setTripEnd(timing.tripEnd)
+  }
+
+  const updateEndDate = (value: string) => {
+    setError(null)
+    if (!value) {
+      setTripStart('')
+      setTripEnd('')
+      return
+    }
+    if (tripStart && value < tripStart) {
+      setError('返程日期不能早于出发日期。')
+      return
+    }
+    if (tripStart) {
+      const days = dateRangeDayCount(tripStart, value) ?? 1
+      const timing = normalizeTripTiming({
+        tripStart,
+        tripEnd: value,
+        taskDays: days,
+      })
+      setTripStart(timing.tripStart)
+      setTripEnd(timing.tripEnd)
+      setTaskDays(timing.taskDays)
+      return
+    }
+    if (taskDays !== null) {
+      const timing = normalizeTripTiming({
+        tripStart: '',
+        tripEnd: value,
+        taskDays,
+      })
+      setTripStart(timing.tripStart)
+      setTripEnd(timing.tripEnd)
+      return
+    }
+    setTripEnd(value)
   }
 
   const toggleInterest = (tag: string) => {
@@ -343,7 +418,7 @@ export function StartTripPage({ editMode = false }: { editMode?: boolean }) {
                   <StepBadge n={2} />
                   时间
                   <span className="text-[12px] font-normal text-slate-400">
-                    天数可模糊，日期可留空
+                    填天数自动生成日程，日期可留空
                   </span>
                 </h2>
                 <div className="space-y-2.5">
@@ -354,7 +429,7 @@ export function StartTripPage({ editMode = false }: { editMode?: boolean }) {
                         key={d}
                         type="button"
                         className={chipClass(taskDays === d)}
-                        onClick={() => setTaskDays(taskDays === d ? null : d)}
+                        onClick={() => updateDays(d)}
                       >
                         {d} 天
                       </button>
@@ -362,7 +437,6 @@ export function StartTripPage({ editMode = false }: { editMode?: boolean }) {
                     <input
                       type="number"
                       min={1}
-                      max={60}
                       placeholder="自定义"
                       aria-label="自定义天数"
                       className={`${inputClass} !w-16 !py-1.5 !text-[13px]`}
@@ -370,11 +444,16 @@ export function StartTripPage({ editMode = false }: { editMode?: boolean }) {
                       onChange={(e) => {
                         const v = e.target.value
                         if (!v) {
-                          setTaskDays(null)
+                          updateDays(null)
                           return
                         }
                         const n = Number.parseInt(v, 10)
-                        setTaskDays(Number.isFinite(n) && n > 0 ? n : null)
+                        updateDays(Number.isFinite(n) && n > 0 ? n : null)
+                      }}
+                      onBlur={() => {
+                        if (taskDays !== null) return
+                        const fallback = dateRangeDayCount(tripStart, tripEnd) ?? 1
+                        updateDays(fallback)
                       }}
                     />
                   </div>
@@ -397,11 +476,7 @@ export function StartTripPage({ editMode = false }: { editMode?: boolean }) {
                         type="date"
                         className={`${inputClass} !w-auto !py-1.5 !text-[13px]`}
                         value={tripStart}
-                        onChange={(e) => {
-                          const v = e.target.value
-                          setTripStart(v)
-                          if (v && tripEnd && tripEnd < v) setTripEnd(v)
-                        }}
+                        onChange={(e) => updateStartDate(e.target.value)}
                         aria-label="出发日期（可选）"
                       />
                     </label>
@@ -412,7 +487,7 @@ export function StartTripPage({ editMode = false }: { editMode?: boolean }) {
                         className={`${inputClass} !w-auto !py-1.5 !text-[13px]`}
                         value={tripEnd}
                         min={tripStart || undefined}
-                        onChange={(e) => setTripEnd(e.target.value)}
+                        onChange={(e) => updateEndDate(e.target.value)}
                         aria-label="返回日期（可选）"
                       />
                     </label>
@@ -420,8 +495,8 @@ export function StartTripPage({ editMode = false }: { editMode?: boolean }) {
                   </div>
                 </div>
                 {hintDays && (
-                  <p className="rounded-lg bg-amber-50 px-3 py-1.5 text-[12px] text-amber-800 ring-1 ring-amber-200/70">
-                    建议填天数或起止日期，否则简报里的「天数」仍缺失。
+                  <p className="rounded-lg bg-sky-50 px-3 py-1.5 text-[12px] text-sky-800 ring-1 ring-sky-200/70">
+                    未填天数时先按 1 天处理；填天数即可自动生成每一天的日期，之后可随时修改。
                   </p>
                 )}
               </section>

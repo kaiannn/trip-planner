@@ -1,5 +1,7 @@
 /** Input payload for the start page → store `startTrip` action. */
 
+import { addDays, isValidIsoDate } from './date'
+
 export interface StartTripCityInput {
   /** Existing City.id when editing; undefined for brand-new rows. */
   id?: string
@@ -28,7 +30,7 @@ export interface StartTripInput {
 
 /** Inclusive calendar days between two ISO dates, or null when invalid. */
 export function dateRangeDayCount(start: string, end: string): number | null {
-  if (!start || !end) return null
+  if (!isValidIsoDate(start) || !isValidIsoDate(end)) return null
   const a = new Date(start)
   const b = new Date(end)
   if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || b < a) return null
@@ -36,20 +38,53 @@ export function dateRangeDayCount(start: string, end: string): number | null {
 }
 
 /**
- * Day count implied by the start form: exact date range first, then an explicit
- * day count, then a small default so a new trip never lands on the map with
- * zero daily plans (which renders DayTimeline as null).
+ * Day count implied by the timing inputs: explicit day count first, then an
+ * exact date range, then one day so a fresh trip never lands on the map with
+ * zero daily plans.
  */
 export function requestedDayCount(input: {
   tripStart: string
   tripEnd: string
   taskDays: number | null
 }): number {
+  const days = input.taskDays
+  if (days !== null && Number.isFinite(days) && days > 0) return Math.max(1, Math.floor(days))
   const fromDates = dateRangeDayCount(input.tripStart, input.tripEnd)
   if (fromDates !== null) return fromDates
-  const days = input.taskDays
-  if (days !== null && Number.isFinite(days) && days > 0) return Math.floor(days)
-  return 3
+  return 1
+}
+
+export interface NormalizedTripTiming {
+  tripStart: string
+  tripEnd: string
+  taskDays: number
+}
+
+/**
+ * Resolve timing into a consistent triple. The day count drives the date list:
+ * a start date anchors it; an end-date-only input is back-calculated. Missing
+ * dates stay missing, and missing day count falls back to one day.
+ */
+export function normalizeTripTiming(input: {
+  tripStart: string
+  tripEnd: string
+  taskDays: number | null
+}): NormalizedTripTiming {
+  const days = requestedDayCount(input)
+  const start = isValidIsoDate(input.tripStart) ? input.tripStart : ''
+  const end = isValidIsoDate(input.tripEnd) ? input.tripEnd : ''
+
+  if (start) {
+    return { tripStart: start, tripEnd: addDays(start, days - 1), taskDays: days }
+  }
+  if (end) {
+    return {
+      tripStart: addDays(end, -(days - 1)),
+      tripEnd: end,
+      taskDays: days,
+    }
+  }
+  return { tripStart: '', tripEnd: '', taskDays: days }
 }
 
 /** Normalize city list: trim names, drop blanks, drop duplicate names (keep first). */

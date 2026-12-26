@@ -46,18 +46,7 @@ export function Header({ hideTripMeta = false }: { hideTripMeta?: boolean }) {
   const [dateError, setDateError] = useState<string | null>(null)
 
   const onStartChange = (value: string) => {
-    if (!value) {
-      setTripField('tripStart', value)
-      setDateError(null)
-      return
-    }
-    // Departure may not be after return — push return forward if needed
-    if (tripEnd && value > tripEnd) {
-      setTripField('tripStart', value)
-      setTripField('tripEnd', value)
-      setDateError(null)
-      return
-    }
+    // The store shifts the return date to keep the current trip length.
     setTripField('tripStart', value)
     setDateError(null)
   }
